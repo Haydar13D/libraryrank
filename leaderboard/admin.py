@@ -269,15 +269,16 @@ class SystemLogAdmin(ModelAdmin):
         return False
 
 
-@admin.register(Faculty)
-class FacultyAdmin(ModelAdmin):
-    list_display = ('code', 'name', 'color_badge')
-    search_fields = ('code', 'name')
-
-    @display(description='Warna Tema')
-    def color_badge(self, obj):
-        if not obj.color: return '-'
-        return format_html('<span style="background-color: {}; padding: 4px 8px; border-radius: 4px; color: #fff; font-weight: bold;">{}</span>', obj.color, obj.color)
+# Faculty is now read live directly from Koha borrower_attributes & authorised_values (koha_utils.py).
+# Unregistered from Django Admin to avoid confusing admins, keeping the model intact in models.py.
+# @admin.register(Faculty)
+# class FacultyAdmin(ModelAdmin):
+#     list_display = ('code', 'name', 'color_badge')
+#     search_fields = ('code', 'name')
+#     @display(description='Warna Tema')
+#     def color_badge(self, obj):
+#         if not obj.color: return '-'
+#         return format_html('<span style="background-color: {}; padding: 4px 8px; border-radius: 4px; color: #fff; font-weight: bold;">{}</span>', obj.color, obj.color)
 
 
 @admin.register(Member)

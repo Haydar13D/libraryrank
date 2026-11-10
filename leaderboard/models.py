@@ -762,11 +762,11 @@ class LeaderboardConfig(models.Model):
     yearly_reset_month = models.IntegerField(choices=MONTH_CHOICES, default=8, help_text="Jika memilih 'Otomatis Tahunan', pada tanggal 1 bulan apa reset dilakukan? (Default: Agustus)")
     manual_reset_date = models.DateField(null=True, blank=True, help_text="Jika memilih 'Manual', masukkan tanggal mulainya musim ini. Semua poin sebelum tanggal ini akan diabaikan.")
 
-    # Pengecualian Staf Perpustakaan & Patron Tertentu
-    exclude_librarians_from_leaderboard = models.BooleanField(
-        default=True,
-        verbose_name="Sembunyikan Staf Perpustakaan dari Leaderboard",
-        help_text="Jika aktif, anggota dengan kategori LIBRARIAN tidak akan muncul di podium & tabel perangkingan publik (Web & Kiosk TV)."
+    # Visibilitas Staf Perpustakaan & Patron Tertentu
+    show_librarians_in_leaderboard = models.BooleanField(
+        default=False,
+        verbose_name="Tampilkan Staf Perpustakaan di Leaderboard",
+        help_text="Default: OFF (staf perpustakaan disembunyikan dari podium & ranking publik Web/TV). Aktifkan (ON) jika ingin menampilkan staf perpus di klasemen."
     )
     allow_librarians_to_redeem = models.BooleanField(
         default=True,
@@ -779,6 +779,10 @@ class LeaderboardConfig(models.Model):
         verbose_name="NIM / Cardnumber Dikecualikan Tambahan",
         help_text="Daftar nomor kartu yang ingin disembunyikan dari leaderboard secara manual (pisahkan dengan koma atau baris baru)."
     )
+
+    @property
+    def exclude_librarians_from_leaderboard(self):
+        return not self.show_librarians_in_leaderboard
 
     class Meta:
         verbose_name = 'Pengaturan Sistem & Klasemen'

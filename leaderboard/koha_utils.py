@@ -8,16 +8,23 @@ import time
 
 def _get_role_from_category(categorycode):
     cat = (categorycode or '').upper()
+
+    # Kategori Eksternal / Non-Aktif / Anggota Luar Biasa (LB) otomatis di-exclude dari klasemen internal UMS
+    if cat.startswith('XLB') or cat.startswith('XJSPT') or cat in ['XALMN', 'GUEST', 'CH', 'KELUAR', 'STAF3']:
+        return 'unknown'
+
     # Explicit mapping or sub-string detection
     student_cats = [c.upper() for c in getattr(settings, 'KOHA_STUDENT_CATEGORIES', [])]
     lecturer_cats = [c.upper() for c in getattr(settings, 'KOHA_LECTURER_CATEGORIES', [])]
     staff_cats = [c.upper() for c in getattr(settings, 'KOHA_STAFF_CATEGORIES', [])]
+    # Bersihkan XLB, STAF3, dan PT jika terbawa dari .env lama
+    staff_cats = [c for c in staff_cats if not c.startswith('XLB') and c not in ['STAF3', 'PT']]
     
     if cat in student_cats or 'STD' in cat or 'MHS' in cat or cat == 'S' or 'MAHASISWA' in cat:
         return 'student'
     if cat in lecturer_cats or 'TC' in cat or 'DSN' in cat or cat == 'L' or 'DOSEN' in cat:
         return 'lecturer'
-    if cat in staff_cats or 'STAF' in cat or 'TDK' in cat or 'LIB' in cat or 'PT' in cat or 'TENDIK' in cat or 'PEG' in cat or 'KAR' in cat:
+    if cat in staff_cats or 'STAF' in cat or 'TDK' in cat or 'LIB' in cat or 'TENDIK' in cat or 'PEG' in cat or 'KAR' in cat:
         return 'staff'
     return 'unknown'
 
@@ -140,8 +147,11 @@ def get_live_members(date_from, date_to, search_q=None):
     dalam satu periode tidak membebani database berulang kali.
     """
     # ── Cache layer ──────────────────────────────────────────────────────────
+    config = LeaderboardConfig.get_config()
+    show_librarians = config.show_librarians_in_leaderboard
+    excluded_cards_set = config.get_excluded_cardnumbers_set()
     cache_key = "lm_" + hashlib.md5(
-        f"{date_from}|{date_to}|{search_q or ''}".encode()
+        f"{date_from}|{date_to}|{search_q or ''}|{show_librarians}|{config.excluded_cardnumbers}".encode()
     ).hexdigest()
     cached = cache.get(cache_key)
     if cached is not None:
@@ -267,10 +277,6 @@ def get_live_members(date_from, date_to, search_q=None):
         local_redeemed = {}
         seminar_counts = {}
 
-    config = LeaderboardConfig.get_config()
-    exclude_librarians = config.exclude_librarians_from_leaderboard
-    excluded_cards_set = config.get_excluded_cardnumbers_set()
-    
     for row in rows:
         borrowernumber, card, fname, sname, cat, branch, enrolled, v_cnt, b_cnt, prodi_attr, unit_attr, fak_attr = row
         v_cnt = v_cnt or 0
@@ -296,7 +302,7 @@ def get_live_members(date_from, date_to, search_q=None):
 
         # Pengecualian Staf Perpustakaan & Kartu Tertentu dari Leaderboard Publik
         if not search_q:
-            if exclude_librarians and cat_upper == 'LIBRARIAN':
+            if not show_librarians and cat_upper == 'LIBRARIAN':
                 continue
             if card_str in excluded_cards_set:
                 continue

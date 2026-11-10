@@ -286,11 +286,6 @@ UNFOLD = {
                         "icon": "people",
                         "link": reverse_lazy("admin:leaderboard_member_changelist"),
                     },
-                    {
-                        "title": "Faculties (Fakultas)",
-                        "icon": "account_balance",
-                        "link": reverse_lazy("admin:leaderboard_faculty_changelist"),
-                    },
                 ],
             },
             {
@@ -313,8 +308,8 @@ UNFOLD = {
                         "link": reverse_lazy("admin:leaderboard_pointpolicy_changelist"),
                     },
                     {
-                        "title": "Pengaturan Reset Poin",
-                        "icon": "restart_alt",
+                        "title": "Pengaturan Sistem & Klasemen",
+                        "icon": "tune",
                         "link": reverse_lazy("admin:leaderboard_leaderboardconfig_changelist"),
                     },
                 ],

@@ -226,11 +226,27 @@ class SeminarUploadAdmin(ModelAdmin):
     list_filter = ['processed', 'seminar']
     search_fields = ['seminar__title', 'title']
     readonly_fields = ['processed']
-    fields = ['seminar', 'points', 'csv_file', 'manual_input', 'processed']
+    fieldsets = (
+        ('Target Event / Seminar', {
+            'fields': ('seminar', 'points'),
+            'description': 'Pilih seminar tujuan. Peserta yang dimasukkan otomatis mendapatkan poin kehadiran dan e-sertifikat (jika template sertifikat aktif di seminar).'
+        }),
+        ('Input Peserta & Presensi Susulan', {
+            'fields': ('manual_input', 'csv_file', 'processed'),
+            'description': 'Ketik/paste daftar NIM (satu NIM per baris), atau unggah file CSV berisi kolom NIM. Cocok untuk mahasiswa walk-in / on-the-spot yang tidak sempat mendaftar online.'
+        }),
+    )
+
+    def get_changeform_initial_data(self, request):
+        initial = super().get_changeform_initial_data(request)
+        seminar_id = request.GET.get('seminar')
+        if seminar_id:
+            initial['seminar'] = seminar_id
+        return initial
 
     formfield_overrides = {
         models.TextField: {'widget': Textarea(attrs={
-            'placeholder': 'Contoh cara input data:\nL200230051\nL200230052\nL200230053\n\n* Ketik satu NIM per baris.\n* Tekan tombol ENTER untuk NIM selanjutnya.\n* NIM bisa menggunakan huruf besar atau kecil.',
+            'placeholder': 'Contoh cara input data:\nL200230051\nL200230052\nL200230053\n\n* Ketik atau paste satu NIM per baris.\n* Tekan tombol ENTER untuk NIM selanjutnya.\n* NIM huruf besar atau kecil otomatis dikenali.',
             'rows': 8
         })},
     }
@@ -425,7 +441,7 @@ class RedemptionClaimAdmin(ModelAdmin):
 
 @admin.register(Seminar)
 class SeminarAdmin(ModelAdmin):
-    list_display = ('title', 'category_badge', 'mode_badge', 'speaker', 'date', 'points_register', 'points_attend', 'claim_code', 'code_status', 'image_thumbnail', 'cert_status')
+    list_display = ('title', 'category_badge', 'mode_badge', 'date', 'peserta_stats', 'claim_code', 'code_status', 'quick_actions')
     list_filter = ('category', 'event_mode', 'claim_code_active', 'date')
     search_fields = ('title', 'speaker', 'claim_code', 'location')
     actions = ['activate_claim_code', 'deactivate_claim_code']
@@ -522,6 +538,34 @@ class SeminarAdmin(ModelAdmin):
     @display(description='Status Kode', boolean=True)
     def code_status(self, obj):
         return obj.claim_code_active
+
+    @display(description='Peserta & Kehadiran')
+    def peserta_stats(self, obj):
+        total = obj.registrations.count()
+        hadir = obj.registrations.filter(status='attended').count()
+        if total == 0 and hadir == 0:
+            return format_html('<span style="color:#9ca3af; font-size:11px;">Belum ada peserta</span>')
+        return format_html(
+            '<div style="font-size:12px; font-weight:600; line-height:1.4;">'
+            '<span style="color:#3b82f6;">{} Terdaftar</span><br>'
+            '<span style="color:#10b981;">{} Hadir</span>'
+            '</div>',
+            total, hadir
+        )
+
+    @display(description='Aksi Cepat')
+    def quick_actions(self, obj):
+        url_peserta = reverse('admin:leaderboard_seminarregistration_changelist') + f'?seminar__id__exact={obj.id}'
+        url_upload = reverse('admin:leaderboard_seminarupload_add') + f'?seminar={obj.id}'
+        return format_html(
+            '<div style="display:flex; flex-direction:column; gap:4px;">'
+            '<a href="{}" style="display:inline-flex; align-items:center; justify-content:center; gap:4px; background:#3b82f6; color:#fff; padding:3px 8px; border-radius:4px; font-size:11px; font-weight:700; text-decoration:none; white-space:nowrap;">'
+            '👥 Lihat Peserta</a>'
+            '<a href="{}" style="display:inline-flex; align-items:center; justify-content:center; gap:4px; background:#8b5cf6; color:#fff; padding:3px 8px; border-radius:4px; font-size:11px; font-weight:700; text-decoration:none; white-space:nowrap;">'
+            '📥 Input Presensi/NIM</a>'
+            '</div>',
+            url_peserta, url_upload
+        )
 
     @admin.action(description="Aktifkan Klaim Kode Kehadiran")
     def activate_claim_code(self, request, queryset):

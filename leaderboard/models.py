@@ -564,8 +564,8 @@ class SeminarUpload(models.Model):
 
     class Meta:
         ordering = ['-created_at']
-        verbose_name = 'Upload Kehadiran (CSV)'
-        verbose_name_plural = 'Upload Kehadiran (CSV)'
+        verbose_name = 'Presensi & Peserta Susulan (NIM/CSV)'
+        verbose_name_plural = 'Presensi & Peserta Susulan (NIM/CSV)'
 
     def __str__(self):
         sem_title = self.seminar.title if self.seminar else (self.title or "Upload Seminar")

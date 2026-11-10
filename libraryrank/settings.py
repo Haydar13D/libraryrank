@@ -319,18 +319,18 @@ UNFOLD = {
                 "separator": True,
                 "items": [
                     {
-                        "title": "Buat Event / Seminar",
+                        "title": "Event & Seminar",
                         "icon": "event",
                         "link": reverse_lazy("admin:leaderboard_seminar_changelist"),
                     },
                     {
-                        "title": "Daftar Peserta Seminar",
+                        "title": "Daftar Peserta & E-Sertifikat",
                         "icon": "how_to_reg",
                         "link": reverse_lazy("admin:leaderboard_seminarregistration_changelist"),
                         "badge": "leaderboard.badges.get_pending_registrations",
                     },
                     {
-                        "title": "Upload Kehadiran (CSV)",
+                        "title": "Presensi & Peserta Susulan (NIM/CSV)",
                         "icon": "upload_file",
                         "link": reverse_lazy("admin:leaderboard_seminarupload_changelist"),
                     },

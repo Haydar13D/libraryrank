@@ -25,10 +25,11 @@ class CASLogoutView(BaseCASLogoutView):
     """
 
     def handle_logout(self, request: HttpRequest) -> HttpResponse:
-        next_url = getattr(
-            settings,
-            "CAS_LOGOUT_NEXT_PAGE",
-            request.GET.get("next") or request.POST.get("next") or "/admin/login/",
+        next_url = (
+            request.GET.get("next")
+            or request.POST.get("next")
+            or getattr(settings, "CAS_LOGOUT_NEXT_PAGE", None)
+            or "/admin/login/"
         )
         next_page = clean_next_page(request, next_url)
 

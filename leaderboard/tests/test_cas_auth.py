@@ -1,0 +1,174 @@
+from unittest.mock import MagicMock, patch
+
+from django.contrib.auth import get_user_model
+from django.contrib.messages.storage.fallback import FallbackStorage
+from django.contrib.sessions.middleware import SessionMiddleware
+from django.test import RequestFactory, TestCase, override_settings
+
+from leaderboard.cas_backend import LibrarianCASBackend
+from leaderboard.models import Faculty, Member
+
+User = get_user_model()
+
+
+def _make_request(path='/accounts/callback/'):
+    factory = RequestFactory()
+    request = factory.get(path)
+    middleware = SessionMiddleware(lambda req: None)
+    middleware.process_request(request)
+    request.session.save()
+    request._messages = FallbackStorage(request)
+    return request
+
+
+def _mock_koha_connection(row):
+    cursor = MagicMock()
+    cursor.fetchone.return_value = row
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = cursor
+    mock_conn.cursor.return_value.__exit__.return_value = False
+    return mock_conn, cursor
+
+
+class CASAuthTests(TestCase):
+    def setUp(self):
+        self.backend = LibrarianCASBackend()
+
+    def test_student_cas_login_succeeds_without_admin_and_links_member(self):
+        user = User.objects.create_user(username='L200220001')
+        Faculty.objects.create(name='Fakultas Komunikasi dan Informatika', code='CS')
+        request = _make_request()
+        mock_conn, cursor = _mock_koha_connection(
+            ('L200220001', 'STD1', 'CS', 'Pratama', 'Dina', 'dina@ums.ac.id')
+        )
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=user):
+            with patch('leaderboard.cas_backend.connections', {'koha': mock_conn}):
+                auth_user = self.backend.authenticate(
+                    request, ticket='ST-STUDENT', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNotNone(auth_user)
+        self.assertFalse(auth_user.is_staff)
+        self.assertFalse(auth_user.is_superuser)
+        self.assertEqual(auth_user.email, 'dina@ums.ac.id')
+        self.assertEqual(auth_user.member.member_id, 'L200220001')
+        self.assertEqual(auth_user.member.role, 'student')
+        self.assertEqual(auth_user.member.email, 'dina@ums.ac.id')
+        self.assertEqual(auth_user.member.faculty.code, 'CS')
+
+        self.client.force_login(auth_user)
+        admin_resp = self.client.get('/admin/')
+        self.assertEqual(admin_resp.status_code, 302)
+
+    def test_lecturer_userid_maps_to_canonical_cardnumber(self):
+        user = User.objects.create_user(username='budi.dosen')
+        Faculty.objects.create(name='Fakultas Teknik', code='ENG')
+        request = _make_request()
+        mock_conn, _ = _mock_koha_connection(
+            ('06123456', 'TC1', 'ENG', 'Santoso', 'Budi', 'budi@ums.ac.id')
+        )
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=user):
+            with patch('leaderboard.cas_backend.connections', {'koha': mock_conn}):
+                auth_user = self.backend.authenticate(
+                    request, ticket='ST-LECTURER', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNotNone(auth_user)
+        self.assertFalse(auth_user.is_staff)
+        self.assertFalse(auth_user.is_superuser)
+        self.assertEqual(auth_user.email, 'budi@ums.ac.id')
+        self.assertEqual(auth_user.member.member_id, '06123456')
+        self.assertEqual(auth_user.member.role, 'lecturer')
+        self.assertEqual(auth_user.member.name, 'Budi Santoso')
+        self.assertEqual(auth_user.member.faculty.code, 'ENG')
+
+    def test_librarian_gets_staff_and_unknown_rejected(self):
+        lib_user = User.objects.create_user(username='ani.pustakawan')
+        request = _make_request()
+        lib_conn, _ = _mock_koha_connection(
+            ('LIB001', 'LIBRARIAN', 'PUSAT', 'Sari', 'Ani', 'ani@ums.ac.id')
+        )
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=lib_user):
+            with patch('leaderboard.cas_backend.connections', {'koha': lib_conn}):
+                auth_lib = self.backend.authenticate(
+                    request, ticket='ST-LIB', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNotNone(auth_lib)
+        self.assertTrue(auth_lib.is_staff)
+        self.assertTrue(auth_lib.is_superuser)
+        self.assertEqual(auth_lib.member.member_id, 'LIB001')
+        self.assertEqual(auth_lib.member.role, 'staff')
+
+        unknown_user = User.objects.create_user(username='outsider', is_staff=True, is_superuser=True)
+        unknown_req = _make_request()
+        unknown_conn, _ = _mock_koha_connection(None)
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=unknown_user):
+            with patch('leaderboard.cas_backend.connections', {'koha': unknown_conn}):
+                auth_unknown = self.backend.authenticate(
+                    unknown_req, ticket='ST-UNK', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNone(auth_unknown)
+        unknown_user.refresh_from_db()
+        self.assertFalse(unknown_user.is_staff)
+        self.assertFalse(unknown_user.is_superuser)
+
+    @override_settings(CAS_LOGOUT_COMPLETELY=False, CAS_LOGOUT_NEXT_PAGE='/admin/login/')
+    def test_cas_logout_prefers_query_next_over_setting(self):
+        resp = self.client.get('/accounts/logout/?next=/')
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp['Location'], '/')
+
+    @override_settings(CAS_LOGOUT_COMPLETELY=True, CAS_LOGOUT_NEXT_PAGE='/admin/login/')
+    def test_cas_logout_completely_passes_query_next_to_cas_client(self):
+        mock_client = MagicMock()
+        mock_client.get_logout_url.side_effect = lambda redirect_url: f'https://cas.example.test/logout?service={redirect_url}'
+
+        with patch('leaderboard.cas_views.get_cas_client', return_value=mock_client):
+            resp = self.client.get('/accounts/logout/?next=/')
+
+        self.assertEqual(resp.status_code, 302)
+        called_redirect_url = mock_client.get_logout_url.call_args[0][0]
+        self.assertTrue(called_redirect_url.endswith('/'))
+        self.assertNotIn('/admin/login/', called_redirect_url)
+
+    def test_relinking_user_from_previous_member_avoids_integrity_error(self):
+        user = User.objects.create_user(username='L200220002')
+        old_member = Member.objects.create(member_id='OLD001', name='Old Profile', user=user)
+        request = _make_request()
+        mock_conn, _ = _mock_koha_connection(
+            ('L200220002', 'STD1', 'CS', 'Putri', 'Siti', '')
+        )
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=user):
+            with patch('leaderboard.cas_backend.connections', {'koha': mock_conn}):
+                auth_user = self.backend.authenticate(
+                    request, ticket='ST-RELINK', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNotNone(auth_user)
+        old_member.refresh_from_db()
+        self.assertIsNone(old_member.user)
+        self.assertEqual(auth_user.member.member_id, 'L200220002')
+        self.assertIsNone(auth_user.member.email)
+        self.assertEqual(auth_user.email, '')
+
+    def test_statistical_or_admin_accounts_rejected(self):
+        user = User.objects.create_user(username='stat_bot')
+        request = _make_request()
+        mock_conn, _ = _mock_koha_connection(
+            ('STAT01', 'STAT', 'PUSAT', 'Statistical', 'Account', '')
+        )
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=user):
+            with patch('leaderboard.cas_backend.connections', {'koha': mock_conn}):
+                auth_user = self.backend.authenticate(
+                    request, ticket='ST-STAT', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNone(auth_user)

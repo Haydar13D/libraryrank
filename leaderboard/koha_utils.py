@@ -248,7 +248,7 @@ def get_live_members(date_from, date_to, search_q=None):
     # Manual Points from Transactions
     try:
         from django.db.models import Sum, Count
-        pt_qs = PointTransaction.objects.filter(created_at__gte=date_from).values('cardnumber', 'transaction_type').annotate(total=Sum('amount'), cnt=Count('id'))
+        pt_qs = PointTransaction.objects.filter(created_at__date__gte=date_from).values('cardnumber', 'transaction_type').annotate(total=Sum('amount'), cnt=Count('id'))
         local_earned = {}
         local_redeemed = {}
         seminar_counts = {}
@@ -256,22 +256,28 @@ def get_live_members(date_from, date_to, search_q=None):
             cnum = str(item['cardnumber'] or '').strip().upper()
             if not cnum:
                 continue
-            
+
             amt = item['total'] or 0
             ttype = item['transaction_type']
-            
+
             if cnum not in local_earned:
                 local_earned[cnum] = 0
             if cnum not in local_redeemed:
                 local_redeemed[cnum] = 0
-                
-            if ttype == 'redeem' or amt < 0:
+
+            if ttype == 'redeem':
+                # Negative deductions add positive spent; positive refunds subtract spent
+                local_redeemed[cnum] += -amt
+            elif amt < 0:
                 local_redeemed[cnum] += abs(amt)
-            else:
+            elif amt > 0:
                 local_earned[cnum] += amt
-            
+
             if ttype == 'seminar':
-                seminar_counts[cnum] = item['cnt']
+                seminar_counts[cnum] = seminar_counts.get(cnum, 0) + item['cnt']
+
+        for cnum in local_redeemed:
+            local_redeemed[cnum] = max(0, local_redeemed[cnum])
     except Exception:
         local_earned = {}
         local_redeemed = {}
@@ -364,7 +370,7 @@ def get_live_members(date_from, date_to, search_q=None):
                 badges.append({'id': br.id_code, 'name': br.name, 'icon': br.icon, 'color': br.color, 'desc': br.desc, 'image_url': br.image_url})
             elif br.criteria_type == 'borrows_semester' and b_cnt >= br.min_value:
                 badges.append({'id': br.id_code, 'name': br.name, 'icon': br.icon, 'color': br.color, 'desc': br.desc, 'image_url': br.image_url})
-        s_cnt = seminar_counts.get(str(card), 0)
+        s_cnt = seminar_counts.get(card_str, 0)
 
         # Calculate level dynamically based on total_p
         member_level = {'name': 'Visitor', 'level_num': 1, 'current_xp': total_p, 'min_xp': 0, 'max_xp': 100, 'progress_perc': 0, 'color': '#95a5a6'}
@@ -437,8 +443,29 @@ def get_live_member_detail(cardnumber, date_from, date_to):
     members = get_live_members(date_from, date_to, search_q=cardnumber)
     if not members:
         return None
-        
-    member = members[0]
+
+    card_clean = str(cardnumber).strip().upper()
+    matched = next((m for m in members if str(m['id']).strip().upper() == card_clean), members[0])
+    member = dict(matched)
+
+    config = LeaderboardConfig.get_config()
+    wallet_from = LeaderboardConfig.get_active_wallet_reset_date()
+    today = datetime.date.today()
+
+    if date_from != wallet_from or date_to != today:
+        wallet_members = get_live_members(wallet_from, today, search_q=cardnumber)
+        if wallet_members:
+            wallet_member = next(
+                (m for m in wallet_members if str(m['id']).strip().upper() == card_clean),
+                wallet_members[0],
+            )
+            member['available_p'] = wallet_member['available_p']
+            member['redeemed_p'] = wallet_member['redeemed_p']
+
+    member['leaderboard_reset_date'] = date_from.isoformat()
+    member['wallet_reset_date'] = wallet_from.isoformat()
+    member['wallet_reset_mode'] = config.wallet_reset_mode
+
     borrowernumber = member['borrowernumber']
     
     # Get recent borrowing history

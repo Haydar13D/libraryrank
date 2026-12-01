@@ -248,7 +248,7 @@ from django.db import models
 def get_member_total_points(cardnumber):
     """Mengembalikan saldo poin yang siap ditukarkan (Available XP / Net Poin)."""
     today = date.today()
-    first = LeaderboardConfig.get_active_reset_date()
+    first = LeaderboardConfig.get_active_wallet_reset_date()
     
     from .koha_utils import get_live_members
     members = get_live_members(first, today, search_q=cardnumber)

@@ -1,0 +1,126 @@
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta as real_timedelta
+from unittest.mock import MagicMock, patch
+
+from django.core.cache import cache
+from django.test import TestCase
+from django.utils import timezone
+
+from leaderboard.koha_utils import get_live_member_detail, get_live_members
+from leaderboard.models import (
+    APIKey,
+    LeaderboardConfig,
+    Member,
+    PointPolicy,
+    PointTransaction,
+    Reward,
+)
+from leaderboard.views import get_member_total_points
+
+
+class KohaWalletAndRefundTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        PointPolicy.objects.create(action_type='visit', points=2, is_active=True)
+        PointPolicy.objects.create(action_type='borrow', points=5, is_active=True)
+        LeaderboardConfig.objects.create(
+            reset_mode='manual',
+            manual_reset_date=date(2026, 11, 1),
+            wallet_reset_mode='manual',
+            wallet_manual_reset_date=date(2026, 8, 1),
+            wallet_start_date=date(2026, 8, 1),
+        )
+
+    @contextmanager
+    def _mock_koha_and_sat(self, sat_by_from, borrows_by_from, card='l200220001'):
+        cursor = MagicMock()
+        cursor._rows = []
+
+        def execute_side_effect(sql, params=None):
+            if 'FROM borrowers' in sql and params:
+                d_from = params[0]
+                borrow_cnt = borrows_by_from.get(d_from, 0)
+                cursor._rows = [
+                    (1, card, 'Ayu', '', 'STD1', 'CS', None, 0, borrow_cnt, None, None, None)
+                ]
+            else:
+                cursor._rows = []
+
+        cursor.execute.side_effect = execute_side_effect
+        cursor.fetchall.side_effect = lambda: list(cursor._rows)
+
+        mock_conn = MagicMock()
+        mock_conn.cursor.return_value.__enter__.return_value = cursor
+        mock_conn.cursor.return_value.__exit__.return_value = False
+
+        with patch('leaderboard.koha_utils.connections', {'koha': mock_conn}):
+            with patch(
+                'leaderboard.koha_utils._get_satellite_visits',
+                side_effect=lambda df, dt: sat_by_from.get(df, {}),
+            ):
+                yield
+
+    def test_refund_restores_available_p_without_inflating_total_p_and_normalizes_seminar(self):
+        PointTransaction.objects.create(cardnumber='L200220001', amount=15, transaction_type='seminar', description='Sem 1')
+        PointTransaction.objects.create(cardnumber='L200220001', amount=-50, transaction_type='redeem', description='Redeem')
+        PointTransaction.objects.create(cardnumber='L200220001', amount=50, transaction_type='redeem', description='Refund')
+
+        with self._mock_koha_and_sat({date(2026, 8, 1): {'L200220001': 10}}, {date(2026, 8, 1): 0}, card='l200220001'):
+            members = get_live_members(date(2026, 8, 1), date(2026, 12, 1), search_q='L200220001')
+        m = members[0]
+        # 10 visits * 2 + 15 seminar = 35 gross XP; refund must NOT raise total_p above 35
+        self.assertEqual(m['total_p'], 35)
+        self.assertEqual(m['available_p'], 35)
+        self.assertEqual(m['redeemed_p'], 0)
+        self.assertEqual(m['s_cnt'], 1)
+
+    def test_partial_refund_and_over_refund_clamped_to_zero(self):
+        PointTransaction.objects.create(cardnumber='L200220001', amount=-50, transaction_type='redeem', description='Redeem')
+        PointTransaction.objects.create(cardnumber='L200220001', amount=80, transaction_type='redeem', description='Over-refund')
+
+        with self._mock_koha_and_sat({date(2026, 8, 1): {'L200220001': 10}}, {date(2026, 8, 1): 0}):
+            members = get_live_members(date(2026, 8, 1), date(2026, 12, 1), search_q='L200220001')
+        m = members[0]
+        self.assertEqual(m['total_p'], 20)
+        self.assertEqual(m['redeemed_p'], 0)
+        self.assertEqual(m['available_p'], 20)
+
+    def test_detail_wallet_ignores_dashboard_date_filter_and_adds_metadata(self):
+        # 5 visits in Aug..Nov (10 XP), 2 visits in Nov..Dec (4 XP)
+        tx = PointTransaction.objects.create(cardnumber='L200220001', amount=20, transaction_type='seminar', description='Aug Sem')
+        PointTransaction.objects.filter(pk=tx.pk).update(created_at=timezone.make_aware(datetime(2026, 9, 1, 12, 0)))
+        with self._mock_koha_and_sat(
+            {date(2026, 8, 1): {'L200220001': 5}, date(2026, 11, 1): {'L200220001': 2}},
+            {date(2026, 8, 1): 0, date(2026, 11, 1): 0},
+        ):
+            with patch('leaderboard.views.date') as vd, patch('leaderboard.koha_utils.datetime') as kdt:
+                vd.today.return_value = date(2026, 12, 1)
+                kdt.date.today.return_value = date(2026, 12, 1)
+                kdt.timedelta = real_timedelta
+                detail = get_live_member_detail('L200220001', date(2026, 11, 1), date(2026, 12, 1))
+                wallet_pts = get_member_total_points('L200220001')
+                # Verify cached leaderboard dict was not mutated in place by get_live_member_detail
+                cached_list = get_live_members(date(2026, 11, 1), date(2026, 12, 1), search_q='L200220001')
+
+        self.assertEqual(detail['total_p'], 4)
+        self.assertEqual(detail['available_p'], 30)  # 5*2 + 20 from wallet date 2026-08-01
+        self.assertEqual(wallet_pts, 30)
+        self.assertEqual(detail['leaderboard_reset_date'], '2026-11-01')
+        self.assertEqual(detail['wallet_reset_date'], '2026-08-01')
+        self.assertEqual(detail['wallet_reset_mode'], 'manual')
+        self.assertNotIn('recent_borrows', cached_list[0])
+        self.assertEqual(cached_list[0]['available_p'], 4)
+
+    def test_integration_redeem_stores_points_spent(self):
+        Member.objects.create(member_id='L200220001', name='Ayu')
+        reward = Reward.objects.create(name='Tumbler', description='x', points_cost=20, stock=3)
+        api_key = APIKey.objects.create(name='KioskApp', is_active=True)
+        with patch('leaderboard.integration_views.get_member_total_points', return_value=50):
+            resp = self.client.post(
+                '/api/v1/redeem/',
+                data={'member_id': 'L200220001', 'reward_id': reward.id},
+                content_type='application/json',
+                HTTP_X_API_KEY=str(api_key.key),
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(reward.redemptions.first().points_spent, 20)

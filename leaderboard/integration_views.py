@@ -158,6 +158,7 @@ def integration_redeem(request):
                 code=claim_code,
                 member=member,
                 reward=locked_reward,
+                points_spent=locked_reward.points_cost,
                 status='pending'
             )
             

@@ -503,20 +503,26 @@ function renderList(containerId, items, forceRole, showRoleTag = false, scoreKey
     const actualRank = i + rankOffset;
     const rankEl = actualRank === 0 ? ICONS.medal(18, '#F59E0B') : actualRank === 1 ? ICONS.medal(18, '#94A3B8') : actualRank === 2 ? ICONS.medal(18, '#B45309') : `#${actualRank + 1}`;
     const rankCls = actualRank === 0 ? 'top1' : actualRank === 1 ? 'top2' : actualRank === 2 ? 'top3' : '';
+    const dept = p.faculty || p.sub || '';
+    const handle = `@${(p.id || '').toString().toLowerCase()}`;
+    const nameSafe = escapeHtml(p.name || '');
+    const handleSafe = escapeHtml(handle);
+    const deptSafe = escapeHtml(dept);
+    const subTitle = deptSafe ? `${handleSafe} · ${deptSafe}` : handleSafe;
 
     return `
       <div class="lb-item ${rankCls}" data-id="${p.id}" data-role="${role}">
         <div class="lb-col lb-col-rank ${rankCls}">${rankEl}</div>
         <div class="lb-col lb-col-user">
           <div class="lb-avatar" style="background:${bg};color:${text}">
-            <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.name || p.id)}" alt="${p.name}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.8rem;\\'>${p.initials}</span>';">
+            <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.name || p.id)}" alt="${nameSafe}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.8rem;\\'>${p.initials || ''}</span>';">
           </div>
           <div class="lb-info">
-            <div class="lb-name">${p.name}</div>
-            <div class="lb-sub">@${(p.id || '').toString().toLowerCase()}</div>
+            <div class="lb-name" title="${nameSafe}">${nameSafe}</div>
+            <div class="lb-sub" title="${subTitle}"><span>${handleSafe}</span><span class="lb-sub-dept">${deptSafe ? ` · ${deptSafe}` : ''}</span></div>
           </div>
         </div>
-        <div class="lb-col lb-col-dept">${p.faculty || p.sub || '-'}</div>
+        <div class="lb-col lb-col-dept" title="${deptSafe}">${deptSafe || '-'}</div>
         <div class="lb-col lb-col-score">${Number(p[scoreKey] ?? p.visits ?? 0).toLocaleString()}${scoreLabel === 'XP' ? ' <span style="font-size:0.75em; font-weight:700; color:var(--muted);">XP</span>' : ''}</div>
       </div>`;
   }).join('');

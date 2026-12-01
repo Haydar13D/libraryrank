@@ -1,0 +1,81 @@
+from datetime import date
+from unittest.mock import patch
+from django.test import TestCase
+from leaderboard.models import LeaderboardConfig, Reward, Member, RedemptionClaim
+
+
+class WalletResetConfigTests(TestCase):
+    def test_auto_yearly_respects_wallet_start_date_floor(self):
+        # No config fallback: auto_yearly month 8 clamped to 2026-08-01
+        with patch('leaderboard.models.date') as mock_date:
+            mock_date.today.return_value = date(2026, 12, 1)
+            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+            self.assertEqual(LeaderboardConfig.get_active_wallet_reset_date(), date(2026, 8, 1))
+
+        cfg = LeaderboardConfig.objects.create(
+            reset_mode='auto_semester',
+            wallet_reset_mode='auto_yearly',
+            wallet_yearly_reset_month=8,
+            wallet_start_date=date(2026, 8, 1),
+        )
+        with patch('leaderboard.models.date') as mock_date:
+            mock_date.today.return_value = date(2026, 12, 1)
+            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+            self.assertEqual(LeaderboardConfig.get_active_reset_date(), date(2026, 7, 1))
+            self.assertEqual(LeaderboardConfig.get_active_wallet_reset_date(), date(2026, 8, 1))
+
+        # Before yearly reset month -> uses previous year's reset month
+        with patch('leaderboard.models.date') as mock_date:
+            mock_date.today.return_value = date(2027, 5, 1)
+            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+            self.assertEqual(LeaderboardConfig.get_active_wallet_reset_date(), date(2026, 8, 1))
+
+        # Floor overrides earlier scheduled date
+        cfg.wallet_start_date = date(2026, 10, 1)
+        cfg.save()
+        with patch('leaderboard.models.date') as mock_date:
+            mock_date.today.return_value = date(2026, 12, 1)
+            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+            self.assertEqual(LeaderboardConfig.get_active_wallet_reset_date(), date(2026, 10, 1))
+
+        # auto_semester respects floor when semester start is earlier, and advances after floor
+        cfg.wallet_reset_mode = 'auto_semester'
+        cfg.wallet_start_date = date(2026, 8, 1)
+        cfg.save()
+        with patch('leaderboard.models.date') as mock_date:
+            mock_date.today.return_value = date(2026, 12, 1)
+            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+            self.assertEqual(LeaderboardConfig.get_active_wallet_reset_date(), date(2026, 8, 1))
+
+        with patch('leaderboard.models.date') as mock_date:
+            mock_date.today.return_value = date(2027, 2, 15)
+            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+            self.assertEqual(LeaderboardConfig.get_active_wallet_reset_date(), date(2027, 1, 1))
+
+    def test_never_mode_uses_wallet_start_date_and_manual_uses_manual_date(self):
+        cfg = LeaderboardConfig.objects.create(
+            wallet_reset_mode='never',
+            wallet_start_date=date(2026, 8, 1),
+            wallet_manual_reset_date=date(2026, 6, 15),
+        )
+        self.assertEqual(LeaderboardConfig.get_active_wallet_reset_date(), date(2026, 8, 1))
+
+        cfg.wallet_reset_mode = 'manual'
+        cfg.save()
+        self.assertEqual(LeaderboardConfig.get_active_wallet_reset_date(), date(2026, 6, 15))
+
+        cfg.wallet_manual_reset_date = None
+        cfg.save()
+        self.assertEqual(LeaderboardConfig.get_active_wallet_reset_date(), date(2026, 8, 1))
+
+    def test_reward_image_url_and_claim_points_spent(self):
+        reward = Reward.objects.create(name='Mug UMS', description='x', points_cost=50, stock=5)
+        self.assertIsNone(reward.image_url)
+        reward_with_img = Reward(name='Tumbler UMS', description='x', points_cost=100, stock=3, image='rewards/tumbler.png')
+        self.assertEqual(reward_with_img.image_url, '/media/rewards/tumbler.png')
+
+        member = Member.objects.create(member_id='L200220001', name='Budi')
+        claim = RedemptionClaim.objects.create(code='UMS-REDEEM-TEST01', member=member, reward=reward, points_spent=50)
+        self.assertEqual(claim.points_spent, 50)
+        default_claim = RedemptionClaim.objects.create(code='UMS-REDEEM-TEST02', member=member, reward=reward)
+        self.assertEqual(default_claim.points_spent, 0)

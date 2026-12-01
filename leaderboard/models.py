@@ -1,7 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
-from datetime import timedelta
+from datetime import timedelta, date
 import uuid
 import csv
 import io
@@ -123,6 +123,10 @@ class Reward(models.Model):
         
     def __str__(self):
         return f"{self.name} ({self.points_cost} XP)"
+
+    @property
+    def image_url(self):
+        return self.image.url if self.image else None
 
     def save(self, *args, **kwargs):
         if self.image and not getattr(self.image, '_committed', True):
@@ -380,6 +384,7 @@ class RedemptionClaim(models.Model):
     code = models.CharField(max_length=50, unique=True, db_index=True)
     member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='redemptions')
     reward = models.ForeignKey(Reward, on_delete=models.CASCADE, related_name='redemptions')
+    points_spent = models.IntegerField(default=0, help_text="Jumlah poin yang dipotong saat penukaran")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     created_at = models.DateTimeField(auto_now_add=True)
     claimed_at = models.DateTimeField(null=True, blank=True)
@@ -752,6 +757,12 @@ class LeaderboardConfig(models.Model):
         ('auto_semester', 'Otomatis Tiap Semester (Jan & Jul)'),
         ('auto_yearly', 'Otomatis Tahunan'),
     ]
+    WALLET_RESET_MODE_CHOICES = [
+        ('never', 'Akumulasi Terus (Sejak Tanggal Mulai Program)'),
+        ('auto_yearly', 'Otomatis Tahunan'),
+        ('auto_semester', 'Otomatis Tiap Semester (Jan & Jul)'),
+        ('manual', 'Manual (Reset Kapan Saja)'),
+    ]
     MONTH_CHOICES = [
         (1, 'Januari'), (2, 'Februari'), (3, 'Maret'), (4, 'April'),
         (5, 'Mei'), (6, 'Juni'), (7, 'Juli'), (8, 'Agustus'),
@@ -761,6 +772,27 @@ class LeaderboardConfig(models.Model):
     reset_mode = models.CharField(max_length=20, choices=RESET_MODE_CHOICES, default='auto_semester', help_text="Pilih sistem kapan poin & klasemen akan di-reset menjadi 0.")
     yearly_reset_month = models.IntegerField(choices=MONTH_CHOICES, default=8, help_text="Jika memilih 'Otomatis Tahunan', pada tanggal 1 bulan apa reset dilakukan? (Default: Agustus)")
     manual_reset_date = models.DateField(null=True, blank=True, help_text="Jika memilih 'Manual', masukkan tanggal mulainya musim ini. Semua poin sebelum tanggal ini akan diabaikan.")
+
+    wallet_reset_mode = models.CharField(
+        max_length=20,
+        choices=WALLET_RESET_MODE_CHOICES,
+        default='auto_yearly',
+        help_text="Pilih sistem kapan saldo poin penukaran merchandise (Shopping Wallet) di-reset menjadi 0."
+    )
+    wallet_yearly_reset_month = models.IntegerField(
+        choices=MONTH_CHOICES,
+        default=8,
+        help_text="Jika memilih 'Otomatis Tahunan', pada tanggal 1 bulan apa saldo dompet di-reset? (Default: Agustus)"
+    )
+    wallet_manual_reset_date = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Jika memilih 'Manual', masukkan tanggal mulai periode saldo dompet aktif saat ini."
+    )
+    wallet_start_date = models.DateField(
+        default=date(2026, 8, 1),
+        help_text="Tanggal batas minimum (floor) mulai berlakunya sistem saldo dompet."
+    )
 
     # Visibilitas Staf Perpustakaan & Patron Tertentu
     show_librarians_in_leaderboard = models.BooleanField(
@@ -807,34 +839,54 @@ class LeaderboardConfig(models.Model):
             config = cls.objects.create()
         return config
 
+    @staticmethod
+    def _scheduled_reset_date(today, mode, yearly_month):
+        """Compute scheduled period start date for auto_semester / auto_yearly modes."""
+        if mode == 'auto_semester':
+            return today.replace(month=1 if today.month <= 6 else 7, day=1)
+        if mode == 'auto_yearly':
+            if today.month >= yearly_month:
+                return today.replace(month=yearly_month, day=1)
+            return today.replace(year=today.year - 1, month=yearly_month, day=1)
+        return None
+
     @classmethod
     def get_active_reset_date(cls):
         """Returns the active point calculation start date based on config."""
-        from datetime import date
         config = cls.objects.first()
         today = date.today()
-        
+
         if not config:
-            # Default fallback: auto semester
-            if today.month <= 6:
-                return today.replace(month=1, day=1)
-            return today.replace(month=7, day=1)
-            
+            return cls._scheduled_reset_date(today, 'auto_semester', 8)
+
         if config.reset_mode == 'manual':
-            if config.manual_reset_date:
-                return config.manual_reset_date
-            return today.replace(year=2000, month=1, day=1) # No reset
-            
-        elif config.reset_mode == 'auto_semester':
-            if today.month <= 6:
-                return today.replace(month=1, day=1)
-            return today.replace(month=7, day=1)
-            
-        elif config.reset_mode == 'auto_yearly':
-            reset_month = config.yearly_reset_month
-            if today.month >= reset_month:
-                return today.replace(month=reset_month, day=1)
-            return today.replace(year=today.year - 1, month=reset_month, day=1)
-        
-        return today.replace(year=2000, month=1, day=1)
+            return config.manual_reset_date or today.replace(year=2000, month=1, day=1)
+
+        scheduled = cls._scheduled_reset_date(today, config.reset_mode, config.yearly_reset_month)
+        return scheduled or today.replace(year=2000, month=1, day=1)
+
+    @classmethod
+    def get_active_wallet_reset_date(cls):
+        """Returns the active shopping wallet balance start date based on config."""
+        config = cls.objects.first()
+        today = date.today()
+        default_floor = date(2026, 8, 1)
+
+        if not config:
+            return max(cls._scheduled_reset_date(today, 'auto_yearly', 8), default_floor)
+
+        floor = config.wallet_start_date or default_floor
+        mode = config.wallet_reset_mode
+
+        if mode == 'never':
+            return floor
+        if mode == 'manual':
+            return config.wallet_manual_reset_date or floor
+
+        scheduled = cls._scheduled_reset_date(
+            today,
+            mode,
+            config.wallet_yearly_reset_month or 8,
+        )
+        return max(scheduled, floor) if scheduled else floor
 

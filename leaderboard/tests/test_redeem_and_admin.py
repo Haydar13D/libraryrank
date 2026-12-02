@@ -749,15 +749,24 @@ class PublicAuthUITests(TestCase):
         resp = self.client.get('/')
         self.assertEqual(resp.status_code, 200)
         html = resp.content.decode('utf-8')
+        self.assertIn('id="authDropdownTrigger"', html)
+        self.assertIn('id="authDropdownMenu"', html)
+        self.assertIn('id="btnMyProfile"', html)
         self.assertIn('Kupon Saya', html)
         self.assertIn('Keluar', html)
         self.assertIn('/accounts/logout/?next=/', html)
         self.assertIn('Rina Putri', html)
+        self.assertNotIn('Panel Admin', html)
 
         auth_data = self._extract_auth_user_data(html)
         self.assertTrue(auth_data['isAuthenticated'])
         self.assertEqual(auth_data['memberId'], 'L200220901')
         self.assertEqual(auth_data['name'], 'Rina Putri')
+
+        user.is_staff = True
+        user.save()
+        staff_resp = self.client.get('/')
+        self.assertIn('Panel Admin', staff_resp.content.decode('utf-8'))
 
     @override_settings(CAS_LOCAL_DEV=True)
     def test_local_dev_logout_uses_post_form_with_csrf_and_succeeds(self):

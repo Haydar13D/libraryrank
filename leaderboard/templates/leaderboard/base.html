@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800;900&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/main.css' %}?v=54">
+  <link rel="stylesheet" href="{% static 'css/main.css' %}?v=55">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script>
     //  default theme menjadi dark
@@ -63,6 +63,24 @@
     </nav>
 
     <div class="header-right">
+      {% if auth_member_data.isAuthenticated %}
+      <span class="auth-user-chip" title="{{ auth_member_data.name }} ({{ auth_member_data.memberId }})">
+        <span class="auth-user-name">{{ auth_member_data.name }}</span>
+        {% if auth_member_data.memberId %}
+        <span class="auth-user-id">{{ auth_member_data.memberId }}</span>
+        {% endif %}
+      </span>
+      <button type="button" id="btnMyClaims" class="header-btn header-btn-text" title="Lihat Kupon Penukaran Saya">
+        Kupon Saya
+      </button>
+      <a href="{{ auth_member_data.logoutUrl }}" class="header-btn header-btn-text header-btn-logout" title="Keluar dari Akun">
+        Keluar
+      </a>
+      {% else %}
+      <a href="{{ auth_member_data.loginUrl }}" class="btn-admin header-sso-login">
+        Masuk SSO UMS
+      </a>
+      {% endif %}
       <button id="themeToggle" class="header-btn header-btn-icon" title="Ganti Mode Terang / Gelap" style="width: 38px; height: 38px; border-radius: 10px; background: var(--surface2); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease; color: var(--text);">
         <span id="themeIconContainer" style="display:flex; align-items:center; justify-content:center;">
           <svg class="svg-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
@@ -91,11 +109,13 @@
     <span id="toastMsg">Done!</span>
   </div>
 
+  {{ auth_member_data|json_script:"auth-user-data" }}
   <script>
     const CSRF_TOKEN = '{{ csrf_token }}';
+    const AUTH_USER = JSON.parse(document.getElementById('auth-user-data')?.textContent || '{}');
   </script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <script src="{% static 'js/main.js' %}?v=35"></script>
+  <script src="{% static 'js/main.js' %}?v=36"></script>
   <script>
     const themeBtn = document.getElementById('themeToggle');
     const themeIconContainer = document.getElementById('themeIconContainer');

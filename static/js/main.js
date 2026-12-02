@@ -80,11 +80,32 @@ let searchTimer = null;
 
 // ── INIT ──
 document.addEventListener('DOMContentLoaded', () => {
+  bindHeaderControls();
   if (document.getElementById('panel-overview') || document.querySelector('.tab-btn[data-tab]')) {
     bindControls();
     loadTab('overview');
   }
 });
+
+function bindHeaderControls() {
+  // Modal close
+  document.getElementById('modalOverlay')?.addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeModal();
+  });
+  document.getElementById('modalClose')?.addEventListener('click', closeModal);
+
+  // Panduan Click
+  document.getElementById('btnPanduan')?.addEventListener('click', e => {
+    e.preventDefault();
+    openPanduanModal();
+  });
+
+  // Kupon Saya (My Claims) Click
+  document.getElementById('btnMyClaims')?.addEventListener('click', e => {
+    e.preventDefault();
+    openMyClaimsModal();
+  });
+}
 
 function bindControls() {
   // Tabs
@@ -198,25 +219,13 @@ function bindControls() {
     showToast(ICONS.book(20, 'var(--red)'), 'Downloading PDF...');
   });
 
-  // Modal close
-  document.getElementById('modalOverlay')?.addEventListener('click', e => {
-    if (e.target === e.currentTarget) closeModal();
-  });
-  document.getElementById('modalClose')?.addEventListener('click', closeModal);
-
-  // Panduan Click
-  document.getElementById('btnPanduan')?.addEventListener('click', e => {
-    e.preventDefault();
-    openPanduanModal();
-  });
-
   // Merch Slide Click (Redeem)
   document.querySelectorAll('.merch-slide').forEach(slide => {
     slide.addEventListener('click', () => {
-      const id = slide.dataset.id;
-      const name = slide.dataset.name;
-      const cost = slide.dataset.cost;
-      const stock = slide.dataset.stock;
+      const id = Number(slide.dataset.id);
+      const name = slide.dataset.name || '';
+      const cost = Number(slide.dataset.cost) || 0;
+      const stock = Number(slide.dataset.stock) || 0;
       openRedeemModal(id, name, cost, stock);
     });
   });
@@ -680,8 +689,10 @@ function renderTopPerFaculty(topList) {
 }
 
 // ── MODAL ──
+let activeModalRequestId = 0;
+
 function escapeHtml(unsafe) {
-  if (!unsafe) return '';
+  if (unsafe === null || unsafe === undefined) return '';
   return String(unsafe)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -690,13 +701,37 @@ function escapeHtml(unsafe) {
     .replace(/'/g, "&#039;");
 }
 
+const INDO_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function formatIndoDateShort(isoStr) {
+  if (!isoStr) return '';
+  const match = String(isoStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return String(isoStr);
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const monthName = INDO_MONTHS_SHORT[monthIdx];
+  if (!monthName) return String(isoStr);
+  return `${day} ${monthName} ${year}`;
+}
+
 function renderModal(data, role) {
+  activeModalRequestId++;
   const { bg, text } = ROLE_COLORS[role] || ROLE_COLORS.student;
   const borrows = data.recent_borrows || [];
   const badges = data.badges || [];
   const rewards = data.rewards || [];
   const userXP = data.available_p !== undefined ? data.available_p : (data.total_p || 0);
   const totalXP = data.total_p !== undefined ? data.total_p : (data.visits_total || 0);
+
+  const safeName = escapeHtml(data.name || '');
+  const safeId = escapeHtml(data.id || '');
+  const safeInitials = escapeHtml(data.initials || '');
+  const safeFaculty = escapeHtml(data.faculty || data.department || '');
+  const safeYear = escapeHtml(data.year || '');
+  const lbResetLabel = data.leaderboard_reset_date ? `Aktif sejak ${formatIndoDateShort(data.leaderboard_reset_date)}` : '';
+  const walletPrefix = data.wallet_reset_mode === 'never' ? 'Akumulasi sejak' : 'Aktif sejak';
+  const walletResetLabel = data.wallet_reset_date ? `${walletPrefix} ${formatIndoDateShort(data.wallet_reset_date)}` : '';
 
   const shareText = encodeURIComponent(`Saya baru saja meraih prestasi di LibraryRank Universitas! Cek profil ${data.name} dengan skor klasemen ${totalXP.toLocaleString()} XP.`);
   const shareUrl = encodeURIComponent(window.location.origin);
@@ -716,17 +751,20 @@ function renderModal(data, role) {
       
       <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px;">
         ${rewards.map(r => {
-          const canAfford = userXP >= r.points_cost && r.stock > 0;
+          const rewardNameSafe = escapeHtml(r.name || '');
+          const rewardImgSafe = escapeHtml(r.image_url || '');
+          const rewardCost = Number(r.points_cost) || 0;
+          const rewardStock = Number(r.stock) || 0;
           let btnText = 'Tukar Sekarang';
           let btnStyle = 'background:var(--primary); color:#fff; cursor:pointer;';
           let disabled = '';
           
-          if (r.stock <= 0) {
+          if (rewardStock <= 0) {
             btnText = 'Stok Habis';
             btnStyle = 'background:var(--surface2); color:var(--muted); cursor:not-allowed; border:1px solid var(--border);';
             disabled = 'disabled';
-          } else if (userXP < r.points_cost) {
-            btnText = `Kurang ${r.points_cost - userXP} XP`;
+          } else if (userXP < rewardCost) {
+            btnText = `Kurang ${rewardCost - userXP} XP`;
             btnStyle = 'background:var(--surface2); color:var(--muted); cursor:not-allowed; border:1px solid var(--border);';
             disabled = 'disabled';
           }
@@ -735,15 +773,15 @@ function renderModal(data, role) {
             <div style="background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; justify-content:space-between;">
               <div>
                 <div style="width:100%; height:90px; background:var(--surface); border-radius:6px; display:flex; align-items:center; justify-content:center; margin-bottom:10px; overflow:hidden;">
-                  <img src="${r.image_url}" alt="${r.name}" style="max-width:85%; max-height:85%; object-fit:contain;" onerror="this.src='https://placehold.co/120x80/1e2230/949cae?text=${encodeURIComponent(r.name)}';">
+                  <img src="${rewardImgSafe}" alt="${rewardNameSafe}" style="max-width:85%; max-height:85%; object-fit:contain;" onerror="this.src='https://placehold.co/120x80/1e2230/949cae?text=${encodeURIComponent(r.name || '')}';">
                 </div>
-                <div style="font-weight:700; font-size:0.85rem; color:var(--text); margin-bottom:4px; line-height:1.3;">${r.name}</div>
+                <div style="font-weight:700; font-size:0.85rem; color:var(--text); margin-bottom:4px; line-height:1.3;">${rewardNameSafe}</div>
                 <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; margin-bottom:10px;">
-                  <span style="color:var(--gold); font-weight:800; font-variant-numeric:tabular-nums;">${r.points_cost} XP</span>
-                  <span style="color:var(--muted);">Stok: ${r.stock}</span>
+                  <span style="color:var(--gold); font-weight:800; font-variant-numeric:tabular-nums;">${rewardCost} XP</span>
+                  <span style="color:var(--muted);">Stok: ${rewardStock}</span>
                 </div>
               </div>
-              <button ${disabled} onclick="openRedeemModal(${r.id}, '${escapeHtml(r.name)}', ${r.points_cost}, ${r.stock}, '${data.id}')"
+              <button type="button" ${disabled} class="btn-modal-redeem" data-reward-id="${Number(r.id)}" data-reward-name="${rewardNameSafe}" data-reward-cost="${rewardCost}" data-reward-stock="${rewardStock}"
                 style="width:100%; padding:8px 10px; border-radius:6px; border:none; font-family:inherit; font-size:0.78rem; font-weight:700; transition:opacity 0.15s; ${btnStyle}">
                 ${btnText}
               </button>
@@ -757,14 +795,14 @@ function renderModal(data, role) {
   document.getElementById('modalBody').innerHTML = `
     <div id="captureCard" style="padding:4px 0 10px; text-align:center;">
       <div class="modal-avatar" style="border: 3px solid ${lvl.color}; background:var(--surface2); margin:0 auto 14px; width:76px; height:76px; border-radius:50%; overflow:hidden; display:flex; align-items:center; justify-content:center;">
-        <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(data.name || data.id)}" alt="${data.name}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'font-weight:800; font-size:1.6rem; color:${text};\\'>${data.initials}</span>';">
+        <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(data.name || data.id)}" alt="${safeName}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'font-weight:800; font-size:1.6rem; color:${text};\\'>${safeInitials}</span>';">
       </div>
-      <div class="modal-name" style="font-size:1.25rem; font-weight:800; color:var(--text); margin-bottom:4px;">${data.name}</div>
-      <div class="modal-sub" style="font-size:0.82rem; color:var(--muted); margin-bottom:18px;">${data.id} · ${data.faculty || data.department || ''} ${data.year ? '· ' + data.year : ''}</div>
+      <div class="modal-name" style="font-size:1.25rem; font-weight:800; color:var(--text); margin-bottom:4px;">${safeName}</div>
+      <div class="modal-sub" style="font-size:0.82rem; color:var(--muted); margin-bottom:18px;">${safeId} · ${safeFaculty} ${safeYear ? '· ' + safeYear : ''}</div>
       
       <div style="margin: 18px auto 0; max-width: 90%;">
         <div style="display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:8px; font-size:0.8rem; font-weight:700;">
-          <span style="color:${lvl.color}; text-transform:uppercase; font-size:11px; letter-spacing:1px">${lvl.name}</span>
+          <span style="color:${lvl.color}; text-transform:uppercase; font-size:11px; letter-spacing:1px">${escapeHtml(lvl.name)}</span>
           <span style="color:var(--text); font-size:11px">${lvl.current_xp} / ${lvl.max_xp == lvl.current_xp ? 'MAX' : lvl.max_xp} XP</span>
         </div>
         <div style="height:8px; border-radius:4px; background:var(--surface2); border:1px solid var(--border); overflow:hidden;">
@@ -776,17 +814,19 @@ function renderModal(data, role) {
         <div class="modal-stat" style="min-width:105px; padding:8px 12px; background:var(--surface2); border:1px solid var(--border); border-radius:8px;">
           <strong style="color:var(--primary); font-size:1.15rem; display:block;">${totalXP.toLocaleString()} XP</strong>
           <span style="font-size:0.75rem; color:var(--muted); font-weight:600;">Skor Klasemen</span>
+          ${lbResetLabel ? `<div style="font-size:0.68rem; color:var(--muted); margin-top:2px;">${escapeHtml(lbResetLabel)}</div>` : ''}
         </div>
         <div class="modal-stat" style="min-width:105px; padding:8px 12px; background:var(--surface2); border:1px solid rgba(245,158,11,0.3); border-radius:8px;">
           <strong style="color:var(--gold); font-size:1.15rem; display:block;">${userXP.toLocaleString()} XP</strong>
           <span style="font-size:0.75rem; color:var(--muted); font-weight:600;">Saldo Belanja</span>
+          ${walletResetLabel ? `<div style="font-size:0.68rem; color:var(--muted); margin-top:2px;">${escapeHtml(walletResetLabel)}</div>` : ''}
         </div>
         <div class="modal-stat" style="min-width:85px; padding:8px 12px; background:var(--surface2); border:1px solid var(--border); border-radius:8px;">
-          <strong style="color:${text}; font-size:1.15rem; display:block;">${data.visits_total}</strong>
+          <strong style="color:${text}; font-size:1.15rem; display:block;">${Number(data.visits_total || 0)}</strong>
           <span style="font-size:0.75rem; color:var(--muted); font-weight:600;">Kunjungan</span>
         </div>
         <div class="modal-stat" style="min-width:85px; padding:8px 12px; background:var(--surface2); border:1px solid var(--border); border-radius:8px;">
-          <strong style="color:var(--purple); font-size:1.15rem; display:block;">${data.books_total}</strong>
+          <strong style="color:var(--purple); font-size:1.15rem; display:block;">${Number(data.books_total || 0)}</strong>
           <span style="font-size:0.75rem; color:var(--muted); font-weight:600;">Buku Dipinjam</span>
         </div>
       </div>
@@ -800,11 +840,11 @@ function renderModal(data, role) {
           ${badges.map(b => `
             <div style="display:flex; align-items:center; gap:14px; padding:14px; border-radius:10px; border:1px solid var(--border); background:var(--surface2)">
               <div style="font-size:1.8rem; width:48px; height:48px; display:flex; align-items:center; justify-content:center; background:${b.image_url ? 'none' : b.color + '20'}; border-radius:50%;flex-shrink:0;">
-                ${b.image_url ? `<img src="${b.image_url}" alt="${b.name}" style="width:100%; height:100%; object-fit:contain;">` : getBadgeIconHtml(b.icon)}
+                ${b.image_url ? `<img src="${escapeHtml(b.image_url)}" alt="${escapeHtml(b.name)}" style="width:100%; height:100%; object-fit:contain;">` : getBadgeIconHtml(b.icon)}
               </div>
               <div style="flex:1;">
-                <div style="font-weight:700; color:var(--text); font-size:0.95rem; margin-bottom:2px;">${b.name}</div>
-                <div style="font-size:.8rem; color:var(--muted);">${b.desc}</div>
+                <div style="font-weight:700; color:var(--text); font-size:0.95rem; margin-bottom:2px;">${escapeHtml(b.name)}</div>
+                <div style="font-size:.8rem; color:var(--muted);">${escapeHtml(b.desc)}</div>
               </div>
             </div>
           `).join('')}
@@ -827,6 +867,18 @@ function renderModal(data, role) {
       </div>
     </div>
   `;
+
+  document.querySelectorAll('#modalBody .btn-modal-redeem').forEach(btn => {
+    btn.addEventListener('click', () => {
+      openRedeemModal(
+        Number(btn.dataset.rewardId),
+        btn.dataset.rewardName || '',
+        Number(btn.dataset.rewardCost) || 0,
+        Number(btn.dataset.rewardStock) || 0
+      );
+    });
+  });
+
   openModal();
 }
 
@@ -1035,11 +1087,16 @@ function openPanduanModal() {
   openModal();
 }
 
-function openRedeemModal(rewardId, rewardName, rewardCost, rewardStock, prefilledNim = '') {
+async function openRedeemModal(rewardId, rewardName, rewardCost, rewardStock) {
   const container = document.getElementById('modalBody');
   if (!container) return;
 
-  // Render Step 1: Input NIM
+  const requestId = ++activeModalRequestId;
+  const auth = (typeof AUTH_USER !== 'undefined' && AUTH_USER) ? AUTH_USER : {};
+  const costNum = Number(rewardCost) || 0;
+  const stockNum = Number(rewardStock) || 0;
+  const rewardNameSafe = escapeHtml(rewardName || '');
+
   container.innerHTML = `
     <div class="redeem-modal-wrapper" style="text-align:left;">
       <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; padding-right:32px;">
@@ -1049,198 +1106,348 @@ function openRedeemModal(rewardId, rewardName, rewardCost, rewardStock, prefille
         </h2>
       </div>
       
-      <div style="background:var(--surface2); padding:16px 18px; border-radius:10px; border:1px solid var(--border); margin-bottom:22px;">
+      <div style="background:var(--surface2); padding:16px 18px; border-radius:10px; border:1px solid var(--border); margin-bottom:20px;">
         <h4 style="margin:0 0 10px 0; font-size:1rem; color:var(--text); font-weight:700; display:flex; align-items:center; gap:8px;">
-          ${ICONS.gift(18, 'var(--gold)')} ${rewardName}
+          ${ICONS.gift(18, 'var(--gold)')} ${rewardNameSafe}
         </h4>
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.85rem; color:var(--muted); padding-top:10px; border-top:1px solid var(--border-subtle);">
-          <span>Biaya Penukaran: <strong style="color:var(--gold); font-size:0.92rem; font-weight:800;">${rewardCost} XP</strong></span>
-          <span>Tersedia: <strong style="color:var(--text); font-weight:700;">${rewardStock} unit</strong></span>
+          <span>Biaya Penukaran: <strong style="color:var(--gold); font-size:0.92rem; font-weight:800;">${costNum.toLocaleString()} XP</strong></span>
+          <span>Tersedia: <strong style="color:var(--text); font-weight:700;">${stockNum} unit</strong></span>
         </div>
       </div>
 
-      <div id="redeemStepContainer">
-        <!-- STEP 1 FORM -->
-        <form id="otpRequestForm">
-          <label style="display:block; font-size:0.75rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:10px;">Masukkan NIM / ID Anggota Anda:</label>
-          <div style="position:relative; margin-bottom:18px;">
-            <span style="position:absolute; left:14px; top:50%; transform:translateY(-50%); display:flex; align-items:center; color:var(--muted); pointer-events:none;">
-              ${ICONS.idCard(18, 'currentColor')}
-            </span>
-            <input type="text" id="redeemMemberId" placeholder="Contoh: L200220001" value="${escapeHtml(prefilledNim)}" required 
-              style="width:100%; height:48px; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:0 14px 0 44px; color:var(--text); font-family:inherit; font-size:0.95rem; font-weight:600; outline:none; transition:border-color 0.15s;">
-          </div>
-          
-          <div id="redeemError" style="color:var(--red); font-size:0.82rem; font-weight:600; margin-bottom:16px; display:none; padding:10px 14px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.2); border-radius:8px;"></div>
-          
-          <button type="submit" id="btnRequestOtp" style="width:100%; height:48px; background:var(--primary); border:none; color:white; border-radius:8px; font-family:inherit; font-size:0.92rem; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; transition:opacity 0.15s;">
-            ${ICONS.send(18, '#fff')} Kirim Kode OTP Verifikasi
-          </button>
-        </form>
-      </div>
+      <div id="redeemStepContainer"></div>
     </div>
   `;
 
-  // Submit Handler for Step 1 (Request OTP)
-  const otpRequestForm = document.getElementById('otpRequestForm');
-  otpRequestForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const memberId = document.getElementById('redeemMemberId').value.trim();
-    const btn = document.getElementById('btnRequestOtp');
-    const errDiv = document.getElementById('redeemError');
+  openModal();
+  const stepContainer = document.getElementById('redeemStepContainer');
+  if (!stepContainer) return;
 
-    // UI Loading state
-    btn.disabled = true;
-    btn.innerHTML = `${ICONS.spinner(18, '#fff')} Mengirim OTP...`;
-    errDiv.style.display = 'none';
-
-    try {
-      const response = await fetch('/api/redeem/request-otp/', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRFToken': CSRF_TOKEN
-        },
-        body: JSON.stringify({ member_id: memberId, reward_id: rewardId })
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.error || 'Terjadi kesalahan saat meminta OTP.');
-      }
-
-      // Step 2: Show OTP Verification Form
-      renderOtpVerificationStep(memberId, result.email_masked);
-
-    } catch (error) {
-      errDiv.textContent = error.message;
-      errDiv.style.display = 'block';
-      btn.disabled = false;
-      btn.innerHTML = `${ICONS.send(18, '#fff')} Kirim Kode OTP Verifikasi`;
-    }
-  });
-
-  // Render Step 2: Input OTP Code
-  function renderOtpVerificationStep(memberId, maskedEmail) {
-    const stepContainer = document.getElementById('redeemStepContainer');
+  if (!auth.isAuthenticated) {
+    const loginUrl = escapeHtml(auth.loginUrl || '/accounts/login/?next=/');
     stepContainer.innerHTML = `
-      <form id="otpVerifyForm">
-        <div style="background:var(--surface2); padding:14px 16px; border-radius:10px; border:1px solid var(--border); margin-bottom:20px; font-size:0.85rem; line-height:1.5; color:var(--text); display:flex; align-items:flex-start; gap:10px;">
-          <span style="display:flex; align-items:center; margin-top:2px; color:var(--primary);">${ICONS.megaphone(18, 'currentColor')}</span>
-          <div>
-            Kode verifikasi OTP telah dikirim ke email kampus Anda:<br>
-            <strong style="color:var(--primary); font-size:0.9rem;">${maskedEmail}</strong>
-          </div>
-        </div>
-
-        <label style="display:block; font-size:0.75rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:10px;">Masukkan 6-Digit OTP:</label>
-        <div style="position:relative; margin-bottom:18px;">
-          <span style="position:absolute; left:14px; top:50%; transform:translateY(-50%); display:flex; align-items:center; color:var(--muted); pointer-events:none;">${ICONS.lock(18, 'currentColor')}</span>
-          <input type="text" id="redeemOtp" maxlength="6" placeholder="******" required 
-            style="width:100%; height:52px; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:0 14px 0 44px; color:var(--text); font-family:inherit; font-size:1.2rem; font-weight:800; letter-spacing:8px; text-align:center; outline:none; transition:border-color 0.15s;">
-        </div>
-
-        <div id="redeemError" style="color:var(--red); font-size:0.82rem; font-weight:600; margin-bottom:16px; display:none; padding:10px 14px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.2); border-radius:8px;"></div>
-
-        <div style="display:flex; gap:10px; margin-top:8px;">
-          <button type="button" id="btnBackToStep1" style="flex:1; height:48px; background:var(--surface2); border:1px solid var(--border); color:var(--text); border-radius:8px; font-family:inherit; font-size:0.9rem; font-weight:600; cursor:pointer; transition:background 0.15s;">Kembali</button>
-          <button type="submit" id="btnConfirmRedeem" style="flex:2; height:48px; background:var(--green); border:none; color:white; border-radius:8px; font-family:inherit; font-size:0.92rem; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; transition:opacity 0.15s;">
-            ${ICONS.check(18, '#fff')} Verifikasi &amp; Tukar
-          </button>
-        </div>
-      </form>
+      <div style="background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:18px; text-align:center;">
+        <div style="display:flex; justify-content:center; margin-bottom:10px; color:var(--primary);">${ICONS.lock(28, 'var(--primary)')}</div>
+        <p style="font-size:0.9rem; line-height:1.55; color:var(--text); margin-bottom:18px;">
+          Untuk keamanan saldo poin Anda, silakan masuk menggunakan Akun SSO UMS terlebih dahulu.
+        </p>
+        <a href="${loginUrl}" style="width:100%; height:46px; background:var(--primary); color:#fff; border-radius:8px; font-family:inherit; font-size:0.92rem; font-weight:700; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:8px;">
+          ${ICONS.shield(18, '#fff')} Masuk dengan SSO UMS
+        </a>
+      </div>
     `;
-
-    // Back Button Handler
-    document.getElementById('btnBackToStep1').addEventListener('click', () => {
-      openRedeemModal(rewardId, rewardName, rewardCost, rewardStock);
-    });
-
-    // Verification Form Submit Handler
-    const otpVerifyForm = document.getElementById('otpVerifyForm');
-    otpVerifyForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const otpCode = document.getElementById('redeemOtp').value.trim();
-      const btn = document.getElementById('btnConfirmRedeem');
-      const errDiv = document.getElementById('redeemError');
-
-      btn.disabled = true;
-      btn.innerHTML = `${ICONS.spinner(18, '#fff')} Memverifikasi...`;
-      errDiv.style.display = 'none';
-
-      try {
-        const response = await fetch('/api/redeem/confirm/', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': CSRF_TOKEN
-          },
-          body: JSON.stringify({ member_id: memberId, otp: otpCode })
-        });
-
-        const result = await response.json();
-
-        if (!response.ok || !result.success) {
-          throw new Error(result.error || 'Terjadi kesalahan saat verifikasi OTP.');
-        }
-
-        // Step 3: Show Success Screen with Coupon Code and QR Code
-        renderRedeemSuccessStep(result.code, rewardName, rewardCost, result.remaining_points);
-
-      } catch (error) {
-        errDiv.textContent = error.message;
-        errDiv.style.display = 'block';
-        btn.disabled = false;
-        btn.innerHTML = `${ICONS.check(18, '#fff')} Verifikasi &amp; Tukar`;
-      }
-    });
+    return;
   }
 
-  // Render Step 3: Success Screen
-  function renderRedeemSuccessStep(claimCode, name, cost, remainingPoints) {
-    const stepContainer = document.getElementById('redeemStepContainer');
-    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${claimCode}`;
+  if (!auth.memberId) {
+    stepContainer.innerHTML = `
+      <div style="background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.3); border-radius:10px; padding:16px; font-size:0.88rem; line-height:1.55; color:var(--text);">
+        Akun Anda (<strong>${escapeHtml(auth.name || 'Pengguna')}</strong>) belum terhubung dengan kartu anggota perpustakaan (Member ID). Silakan hubungi petugas di <strong>Meja Sirkulasi</strong> untuk verifikasi data keanggotaan.
+      </div>
+    `;
+    return;
+  }
 
-    // Trigger toast success
+  const userNameSafe = escapeHtml(auth.name || auth.memberId);
+  const memberIdSafe = escapeHtml(auth.memberId);
+  stepContainer.innerHTML = `
+    <div style="background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span style="color:var(--primary); display:flex; align-items:center;">${ICONS.idCard(20, 'var(--primary)')}</span>
+        <div>
+          <div style="font-size:0.9rem; font-weight:700; color:var(--text);">${userNameSafe}</div>
+          <div style="font-size:0.76rem; color:var(--muted);">${memberIdSafe}</div>
+        </div>
+      </div>
+      <div id="redeemLiveBalance" style="font-size:0.82rem; color:var(--muted); font-weight:600; display:flex; align-items:center; gap:6px;">
+        ${ICONS.spinner(15, 'var(--primary)')} Memuat saldo...
+      </div>
+    </div>
+    <div id="redeemActionArea"></div>
+  `;
+
+  try {
+    const res = await fetch(`/api/member/${encodeURIComponent(auth.memberId)}/`);
+    if (requestId !== activeModalRequestId) return;
+
+    const actionArea = document.getElementById('redeemActionArea');
+    const balanceEl = document.getElementById('redeemLiveBalance');
+    if (!actionArea || !balanceEl) return;
+
+    if (!res.ok) {
+      balanceEl.innerHTML = `<span style="color:var(--muted);">Tidak terhubung</span>`;
+      actionArea.innerHTML = `
+        <div style="background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.3); border-radius:10px; padding:14px 16px; font-size:0.86rem; line-height:1.55; color:var(--text);">
+          Akun Anda belum terhubung dengan kartu anggota perpustakaan (Member ID <strong>${memberIdSafe}</strong> tidak ditemukan di profil anggota). Hubungi petugas Meja Sirkulasi bila perlu bantuan.
+        </div>
+      `;
+      return;
+    }
+
+    const memberData = await res.json();
+    if (requestId !== activeModalRequestId) return;
+
+    const availablePoints = Number(memberData.available_p ?? 0);
+    balanceEl.innerHTML = `Saldo Belanja: <strong style="color:var(--gold); font-size:0.92rem;">${availablePoints.toLocaleString()} XP</strong>`;
+
+    let blockMessage = '';
+    if (stockNum <= 0) {
+      blockMessage = 'Stok merchandise saat ini sudah habis.';
+    } else if (availablePoints < costNum) {
+      blockMessage = `Saldo Belanja Anda (${availablePoints.toLocaleString()} XP) belum mencukupi untuk penukaran ini (butuh ${costNum.toLocaleString()} XP).`;
+    }
+
+    const disabledAttr = blockMessage ? 'disabled' : '';
+    const btnStyle = blockMessage
+      ? 'background:var(--surface2); color:var(--muted); cursor:not-allowed; border:1px solid var(--border);'
+      : 'background:var(--primary); color:white; cursor:pointer; border:none;';
+
+    actionArea.innerHTML = `
+      ${blockMessage ? `<div style="color:var(--orange); font-size:0.84rem; font-weight:600; margin-bottom:14px; padding:10px 14px; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.25); border-radius:8px;">${escapeHtml(blockMessage)}</div>` : ''}
+      <div id="redeemError" style="color:var(--red); font-size:0.82rem; font-weight:600; margin-bottom:14px; display:none; padding:10px 14px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.2); border-radius:8px;"></div>
+      <button type="button" id="btnConfirmRedeem" ${disabledAttr} style="width:100%; height:48px; border-radius:8px; font-family:inherit; font-size:0.92rem; font-weight:700; display:flex; align-items:center; justify-content:center; gap:8px; transition:opacity 0.15s; ${btnStyle}">
+        ${ICONS.check(18, blockMessage ? 'var(--muted)' : '#fff')} Konfirmasi &amp; Tukar Sekarang
+      </button>
+    `;
+
+    const confirmBtn = document.getElementById('btnConfirmRedeem');
+    if (confirmBtn && !blockMessage) {
+      confirmBtn.addEventListener('click', async () => {
+        const errDiv = document.getElementById('redeemError');
+        confirmBtn.disabled = true;
+        confirmBtn.innerHTML = `${ICONS.spinner(18, '#fff')} Memproses Penukaran...`;
+        if (errDiv) errDiv.style.display = 'none';
+
+        try {
+          const response = await fetch('/api/redeem/submit/', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRFToken': CSRF_TOKEN
+            },
+            body: JSON.stringify({ reward_id: Number(rewardId) })
+          });
+          const result = await response.json();
+          if (requestId !== activeModalRequestId) return;
+
+          if (!response.ok || !result.success) {
+            throw new Error(result.error || 'Terjadi kesalahan saat memproses penukaran poin.');
+          }
+
+          renderRedeemSuccessStep(
+            result.code,
+            result.reward_name || rewardName,
+            result.points_cost ?? costNum,
+            result.remaining_points
+          );
+        } catch (error) {
+          if (requestId !== activeModalRequestId) return;
+          if (errDiv) {
+            errDiv.textContent = error.message;
+            errDiv.style.display = 'block';
+          }
+          confirmBtn.disabled = false;
+          confirmBtn.innerHTML = `${ICONS.check(18, '#fff')} Konfirmasi &amp; Tukar Sekarang`;
+        }
+      });
+    }
+  } catch (e) {
+    if (requestId !== activeModalRequestId) return;
+    const actionArea = document.getElementById('redeemActionArea');
+    if (actionArea) {
+      actionArea.innerHTML = `
+        <div style="color:var(--red); font-size:0.84rem; font-weight:600; padding:12px 14px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.2); border-radius:8px;">
+          Gagal memuat Saldo Belanja Anda. Silakan tutup dan coba kembali.
+        </div>
+      `;
+    }
+  }
+
+  function renderRedeemSuccessStep(claimCode, name, cost, remainingPoints) {
+    const target = document.getElementById('redeemStepContainer');
+    if (!target) return;
+    const safeCode = escapeHtml(claimCode || '');
+    const safeRewardName = escapeHtml(name || '');
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(claimCode || '')}`;
+
     showToast(ICONS.celebration(22, 'var(--green)'), 'Penukaran poin berhasil!');
 
-    stepContainer.innerHTML = `
+    target.innerHTML = `
       <div style="text-align:center; padding:8px 0;">
         <div style="font-size:3rem; color:var(--green); margin-bottom:14px; display:flex; justify-content:center;">${ICONS.celebration(48, 'var(--green)')}</div>
         <h3 style="font-size:1.25rem; font-weight:800; color:var(--text); margin-bottom:8px;">Penukaran Berhasil!</h3>
         <p style="font-size:0.88rem; color:var(--muted); margin-bottom:22px; line-height:1.5;">
-          Saldo belanja poin Anda berhasil dipotong <strong style="color:var(--gold);">${cost} XP</strong>.<br>
-          Sisa saldo belanja Anda: <strong>${remainingPoints} XP</strong>.<br>
+          Merchandise: <strong style="color:var(--text);">${safeRewardName}</strong><br>
+          Saldo belanja poin Anda berhasil dipotong <strong style="color:var(--gold);">${Number(cost || 0).toLocaleString()} XP</strong>.<br>
+          Sisa saldo belanja Anda: <strong>${Number(remainingPoints ?? 0).toLocaleString()} XP</strong>.<br>
           <span style="display:inline-block; margin-top:6px; font-size:0.8rem; color:var(--green); font-weight:700;">★ Peringkat &amp; Skor Klasemen Anda tetap aman &amp; tidak berkurang!</span>
         </p>
 
-        <!-- QR Code -->
         <div style="background:white; display:inline-block; padding:14px; border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,0.1); margin-bottom:20px; border:1px solid var(--border);">
-          <img src="${qrUrl}" alt="${claimCode}" style="width:160px; height:160px; display:block;">
+          <img src="${qrUrl}" alt="${safeCode}" style="width:160px; height:160px; display:block;">
         </div>
 
-        <!-- Claim Code -->
         <div style="background:var(--surface2); border:1px dashed var(--border); padding:12px; border-radius:8px; display:block; font-family:monospace; font-weight:800; font-size:1.15rem; letter-spacing:2px; color:var(--text); margin-bottom:20px; width:100%;">
-          ${claimCode}
+          ${safeCode}
         </div>
 
         <p style="font-size:0.82rem; line-height:1.6; color:var(--muted); margin-bottom:24px; max-width:92%; margin-left:auto; margin-right:auto;">
-          Silakan tunjukkan Kode Unik atau QR Code di atas ke pustakawan di <strong>Meja Sirkulasi</strong> untuk pengambilan barang. Bukti penukaran juga telah dikirim ke email Anda.
+          Silakan tunjukkan Kode Unik atau QR Code di atas beserta <strong>KTM / Kartu Identitas Anda</strong> kepada petugas di <strong>Meja Sirkulasi</strong> untuk pengambilan merchandise.
         </p>
 
-        <button id="btnRedeemFinish" style="width:100%; height:48px; background:var(--primary); border:none; color:white; border-radius:8px; font-family:inherit; font-size:0.92rem; font-weight:700; cursor:pointer; transition:opacity 0.15s;">Selesai</button>
+        <button type="button" id="btnRedeemFinish" style="width:100%; height:48px; background:var(--primary); border:none; color:white; border-radius:8px; font-family:inherit; font-size:0.92rem; font-weight:700; cursor:pointer; transition:opacity 0.15s;">Selesai</button>
       </div>
     `;
 
-    document.getElementById('btnRedeemFinish').addEventListener('click', () => {
+    document.getElementById('btnRedeemFinish')?.addEventListener('click', () => {
       closeModal();
-      // Reload current tab to update points / leaderboard ranking live!
-      loadTab(currentTab);
+      if (document.getElementById('panel-overview') || document.querySelector('.tab-btn[data-tab]')) {
+        loadTab(currentTab);
+      }
     });
   }
+}
 
+async function openMyClaimsModal() {
+  const container = document.getElementById('modalBody');
+  if (!container) return;
+
+  const requestId = ++activeModalRequestId;
+  const auth = (typeof AUTH_USER !== 'undefined' && AUTH_USER) ? AUTH_USER : {};
+
+  container.innerHTML = `
+    <div style="text-align:left;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; padding-right:32px;">
+        <h2 style="display:flex; align-items:center; gap:10px; margin:0; font-size:1.3rem; color:var(--text); font-weight:800;">
+          ${ICONS.gift(24, 'var(--gold)')}
+          Kupon Saya
+        </h2>
+      </div>
+      <div id="myClaimsContainer" style="padding:18px 0; text-align:center; color:var(--muted); font-size:0.88rem;">
+        <div style="display:inline-flex; align-items:center; gap:8px;">${ICONS.spinner(18, 'var(--primary)')} Memuat daftar kupon...</div>
+      </div>
+    </div>
+  `;
   openModal();
+
+  const claimsContainer = document.getElementById('myClaimsContainer');
+  if (!claimsContainer) return;
+
+  if (!auth.isAuthenticated) {
+    const loginUrl = escapeHtml(auth.loginUrl || '/accounts/login/?next=/');
+    claimsContainer.innerHTML = `
+      <div style="background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:18px; text-align:center;">
+        <p style="font-size:0.9rem; color:var(--text); margin-bottom:16px;">Silakan masuk dengan Akun SSO UMS untuk melihat daftar kupon penukaran Anda.</p>
+        <a href="${loginUrl}" style="display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:10px 18px; background:var(--primary); color:#fff; border-radius:8px; text-decoration:none; font-weight:700; font-size:0.88rem;">Masuk SSO UMS</a>
+      </div>
+    `;
+    return;
+  }
+
+  if (!auth.memberId) {
+    claimsContainer.innerHTML = `
+      <div style="background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.3); border-radius:10px; padding:16px; text-align:left; font-size:0.86rem; color:var(--text);">
+        Akun Anda belum terhubung dengan kartu anggota perpustakaan (Member ID). Silakan hubungi petugas di Meja Sirkulasi.
+      </div>
+    `;
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/redeem/my-claims/');
+    if (requestId !== activeModalRequestId) return;
+
+    const result = await res.json();
+    if (res.status === 401 || result.login_required) {
+      const loginUrl = escapeHtml(auth.loginUrl || '/accounts/login/?next=/');
+      claimsContainer.innerHTML = `
+        <div style="background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:18px; text-align:center;">
+          <p style="font-size:0.9rem; color:var(--text); margin-bottom:16px;">Sesi login Anda telah berakhir. Silakan masuk kembali.</p>
+          <a href="${loginUrl}" style="display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:10px 18px; background:var(--primary); color:#fff; border-radius:8px; text-decoration:none; font-weight:700; font-size:0.88rem;">Masuk SSO UMS</a>
+        </div>
+      `;
+      return;
+    }
+
+    if (!res.ok || !result.success) {
+      throw new Error(result.error || 'Gagal memuat daftar kupon.');
+    }
+
+    const claims = result.claims || [];
+    if (!claims.length) {
+      claimsContainer.innerHTML = `
+        <div class="empty-state" style="padding:28px 16px;">
+          <div class="icon" style="margin-bottom:8px;">${ICONS.inbox(34)}</div>
+          <p style="color:var(--muted); font-size:0.88rem;">Belum ada kupon penukaran merchandise. Tukarkan Saldo Belanja XP Anda di katalog reward!</p>
+        </div>
+      `;
+      return;
+    }
+
+    const statusMeta = {
+      pending: { label: 'Pending', bg: 'rgba(245, 158, 11, 0.14)', color: '#F59E0B', border: 'rgba(245, 158, 11, 0.35)' },
+      claimed: { label: 'Claimed', bg: 'rgba(34, 197, 94, 0.14)', color: 'var(--green)', border: 'rgba(34, 197, 94, 0.35)' },
+      rejected: { label: 'Rejected', bg: 'rgba(239, 68, 68, 0.14)', color: 'var(--red)', border: 'rgba(239, 68, 68, 0.35)' },
+    };
+
+    claimsContainer.style.padding = '0';
+    claimsContainer.style.textAlign = 'left';
+    claimsContainer.innerHTML = `
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        ${claims.map((c, idx) => {
+          const st = statusMeta[c.status] || { label: c.status_display || c.status || 'Unknown', bg: 'var(--surface2)', color: 'var(--muted)', border: 'var(--border)' };
+          const codeSafe = escapeHtml(c.code || '');
+          const rewardSafe = escapeHtml(c.reward_name || '');
+          const dateLabel = c.created_at ? formatIndoDateShort(c.created_at) : '-';
+          const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(c.code || '')}`;
+
+          return `
+            <div style="background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:14px 16px;">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px; flex-wrap:wrap;">
+                <div>
+                  <div style="font-weight:700; font-size:0.95rem; color:var(--text);">${rewardSafe}</div>
+                  <div style="font-size:0.76rem; color:var(--muted); margin-top:2px;">${escapeHtml(dateLabel)} · ${Number(c.points_spent || 0).toLocaleString()} XP</div>
+                </div>
+                <span style="display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:0.74rem; font-weight:700; background:${st.bg}; color:${st.color}; border:1px solid ${st.border};">
+                  ${escapeHtml(st.label)}
+                </span>
+              </div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding-top:10px; border-top:1px solid var(--border); flex-wrap:wrap;">
+                <code style="font-family:monospace; font-size:0.86rem; font-weight:700; color:var(--text); background:var(--surface); border:1px dashed var(--border); padding:4px 10px; border-radius:6px; letter-spacing:1px;">${codeSafe}</code>
+                <button type="button" class="btn-toggle-claim-qr header-btn header-btn-text" data-qr-target="claim-qr-${idx}" style="font-size:0.76rem; padding:5px 10px;">
+                  Tampilkan QR
+                </button>
+              </div>
+              <div id="claim-qr-${idx}" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid var(--border); text-align:center;">
+                <div style="background:#fff; display:inline-block; padding:10px; border-radius:10px; border:1px solid var(--border); margin-bottom:8px;">
+                  <img src="${qrUrl}" alt="${codeSafe}" style="width:140px; height:140px; display:block;">
+                </div>
+                <div style="font-size:0.76rem; color:var(--muted);">Tunjukkan QR ini &amp; KTM Anda ke petugas di Meja Sirkulasi.</div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    claimsContainer.querySelectorAll('.btn-toggle-claim-qr').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const panel = document.getElementById(btn.dataset.qrTarget);
+        if (!panel) return;
+        const isHidden = panel.style.display === 'none' || !panel.style.display;
+        panel.style.display = isHidden ? 'block' : 'none';
+        btn.textContent = isHidden ? 'Sembunyikan QR' : 'Tampilkan QR';
+      });
+    });
+  } catch (err) {
+    if (requestId !== activeModalRequestId) return;
+    claimsContainer.innerHTML = `
+      <div style="color:var(--red); font-size:0.86rem; font-weight:600; padding:14px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.2); border-radius:8px;">
+        ${escapeHtml(err.message || 'Gagal memuat daftar kupon.')}
+      </div>
+    `;
+  }
 }
 
 // ── UTILS ──

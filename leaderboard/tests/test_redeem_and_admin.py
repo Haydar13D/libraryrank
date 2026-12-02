@@ -1,11 +1,17 @@
+import json
+import re
+import tempfile
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta as real_timedelta
+from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, RequestFactory, TestCase, override_settings
+from PIL import Image
 from django.urls import reverse
 from django.utils import timezone
 
@@ -683,3 +689,68 @@ class AdminClaimAndConfigTests(TestCase):
         self.assertEqual(claim.status, 'rejected')
         self.assertEqual(reward.stock, 3)
         self.assertEqual(PointTransaction.objects.filter(transaction_type='redeem', amount__gt=0).count(), 1)
+
+
+class PublicAuthUITests(TestCase):
+    def _extract_auth_user_data(self, html):
+        match = re.search(
+            r'<script[^>]*id="auth-user-data"[^>]*>(.*?)</script>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, 'auth-user-data json_script not found in response HTML')
+        return json.loads(match.group(1))
+
+    @override_settings(CAS_LOCAL_DEV=False)
+    def test_anonymous_home_shows_sso_login_and_unauthenticated_auth_user_data(self):
+        resp = self.client.get('/')
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertIn('Masuk SSO UMS', html)
+        self.assertIn('/accounts/login/', html)
+        self.assertNotIn('verifikasi OTP email', html)
+        auth_data = self._extract_auth_user_data(html)
+        self.assertFalse(auth_data['isAuthenticated'])
+        self.assertEqual(auth_data['loginUrl'], '/accounts/login/?next=/')
+
+    @override_settings(CAS_LOCAL_DEV=False)
+    def test_authenticated_home_shows_my_claims_logout_and_member_auth_user_data(self):
+        user = User.objects.create_user(username='L200220901')
+        Member.objects.create(member_id='L200220901', name='Rina Putri', role='student', user=user)
+        self.client.force_login(user)
+
+        resp = self.client.get('/')
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertIn('Kupon Saya', html)
+        self.assertIn('Keluar', html)
+        self.assertIn('/accounts/logout/?next=/', html)
+        self.assertIn('Rina Putri', html)
+
+        auth_data = self._extract_auth_user_data(html)
+        self.assertTrue(auth_data['isAuthenticated'])
+        self.assertEqual(auth_data['memberId'], 'L200220901')
+        self.assertEqual(auth_data['name'], 'Rina Putri')
+
+    def test_reward_image_url_renders_in_catalog_slider(self):
+        buf = BytesIO()
+        Image.new('RGB', (16, 16), color=(47, 49, 133)).save(buf, format='PNG')
+        uploaded = SimpleUploadedFile('tumbler.png', buf.getvalue(), content_type='image/png')
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                reward = Reward.objects.create(
+                    name='Tumbler Eksklusif',
+                    description='x',
+                    points_cost=50,
+                    stock=3,
+                    image=uploaded,
+                    is_active=True,
+                )
+                self.assertTrue(reward.image_url)
+                resp = self.client.get('/')
+                self.assertEqual(resp.status_code, 200)
+                html = resp.content.decode('utf-8')
+                self.assertIn(reward.image_url, html)
+                self.assertIn('Tumbler Eksklusif', html)
+

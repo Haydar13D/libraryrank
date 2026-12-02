@@ -405,3 +405,93 @@ class RedeemFlowTests(TestCase):
             self.assertEqual(ctx_anon['auth_member_data']['memberId'], '')
             self.assertEqual(ctx_anon['auth_member_data']['loginUrl'], '/accounts/login/?next=/')
             self.assertEqual(ctx_anon['auth_member_data']['logoutUrl'], '/accounts/logout/?next=/')
+
+    def test_sequential_redeem_prevents_negative_balance_and_locks_member(self):
+        user = User.objects.create_user(username='L200220030')
+        member = Member.objects.create(member_id='L200220030', name='Rani', user=user)
+        reward = Reward.objects.create(name='Backpack', description='x', points_cost=60, stock=5)
+        tx = PointTransaction.objects.create(
+            cardnumber='L200220030', amount=100, transaction_type='seminar', description='Earned 100'
+        )
+        PointTransaction.objects.filter(pk=tx.pk).update(
+            created_at=timezone.make_aware(datetime(2026, 11, 20, 10, 0))
+        )
+        self.client.force_login(user)
+
+        koha_conn, _ = _mock_koha_single_row(('',))
+        orig_member_sfu = Member.objects.select_for_update
+        with self._mock_koha_and_sat_for_points(card='L200220030'):
+            with patch('leaderboard.views.connections', {'koha': koha_conn}):
+                with patch('leaderboard.views.date') as vd, patch('leaderboard.koha_utils.datetime') as kdt:
+                    vd.today.return_value = date(2026, 12, 1)
+                    kdt.date.today.return_value = date(2026, 12, 1)
+                    kdt.timedelta = real_timedelta
+
+                    with patch('leaderboard.views.Member.objects.select_for_update', wraps=orig_member_sfu) as mock_sfu:
+                        resp1 = self.client.post(
+                            '/api/redeem/submit/',
+                            data={'reward_id': reward.id},
+                            content_type='application/json',
+                        )
+                        self.assertEqual(resp1.status_code, 200)
+                        self.assertEqual(resp1.json()['remaining_points'], 40)
+                        mock_sfu.assert_called_once()
+
+                    # Warm a stale lm_* cache with an outdated 100 balance to confirm atomic lock invalidates it
+                    import hashlib
+                    from leaderboard.views import get_member_total_points
+                    cfg = LeaderboardConfig.get_config()
+                    stale_key = "lm_" + hashlib.md5(
+                        f"{date(2026, 8, 1)}|{date(2026, 12, 1)}|L200220030|{cfg.show_librarians_in_leaderboard}|{cfg.excluded_cardnumbers}".encode()
+                    ).hexdigest()
+                    cache.set(stale_key, [{'id': 'L200220030', 'available_p': 100, 'total_p': 100}], 300)
+
+                    resp2 = self.client.post(
+                        '/api/redeem/submit/',
+                        data={'reward_id': reward.id},
+                        content_type='application/json',
+                    )
+                    self.assertEqual(resp2.status_code, 400)
+                    self.assertFalse(resp2.json()['success'])
+                    self.assertEqual(RedemptionClaim.objects.filter(member=member).count(), 1)
+                    self.assertEqual(PointTransaction.objects.filter(cardnumber='L200220030', transaction_type='redeem').count(), 1)
+                    self.assertEqual(get_member_total_points('L200220030'), 40)
+
+    def test_resolve_authenticated_member_refuses_cross_user_member(self):
+        owner = User.objects.create_user(username='owner_cas')
+        attacker = User.objects.create_user(username='L200220040')
+        Member.objects.create(member_id='L200220040', name='Real Owner', user=owner)
+
+        self.assertIsNone(_resolve_authenticated_member(attacker))
+
+    def test_sync_single_member_skips_borrowernumber_for_non_numeric_keys(self):
+        koha_conn, cursor = _mock_koha_single_row(None)
+        with patch('leaderboard.views.connections', {'koha': koha_conn}):
+            _sync_single_member_from_koha('budi.dosen')
+        sql_alpha, params_alpha = cursor.execute.call_args[0]
+        self.assertNotIn('borrowernumber', sql_alpha)
+        self.assertEqual(params_alpha, ['BUDI.DOSEN', 'BUDI.DOSEN'])
+
+        koha_conn_num, cursor_num = _mock_koha_single_row(None)
+        with patch('leaderboard.views.connections', {'koha': koha_conn_num}):
+            _sync_single_member_from_koha('12345')
+        sql_num, params_num = cursor_num.execute.call_args[0]
+        self.assertIn('OR borrowernumber = %s', sql_num)
+        self.assertEqual(params_num, ['12345', '12345', 12345])
+
+    def test_internal_error_during_redeem_returns_generic_500(self):
+        user = User.objects.create_user(username='L200220050')
+        Member.objects.create(member_id='L200220050', name='Eka', user=user)
+        reward = Reward.objects.create(name='Sticker', description='x', points_cost=10, stock=2)
+        self.client.force_login(user)
+
+        with patch('leaderboard.views.get_member_total_points', side_effect=RuntimeError('secret internal DB details')):
+            resp = self.client.post(
+                '/api/redeem/submit/',
+                data={'reward_id': reward.id},
+                content_type='application/json',
+            )
+        self.assertEqual(resp.status_code, 500)
+        body = resp.json()
+        self.assertFalse(body['success'])
+        self.assertNotIn('secret internal DB details', body['error'])

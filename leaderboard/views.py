@@ -290,14 +290,19 @@ def _sync_single_member_from_koha(member_id):
         from .models import Faculty
         from .koha_utils import _get_role_from_category
         with connections['koha'].cursor() as cursor:
+            where_clause = "UPPER(cardnumber) = %s OR UPPER(userid) = %s"
+            params = [key.upper(), key.upper()]
+            if key.isdigit():
+                where_clause += " OR borrowernumber = %s"
+                params.append(int(key))
             cursor.execute(
-                """
+                f"""
                 SELECT cardnumber, surname, firstname, categorycode, branchcode, email
                 FROM borrowers
-                WHERE UPPER(cardnumber) = %s OR UPPER(userid) = %s OR borrowernumber = %s
+                WHERE {where_clause}
                 LIMIT 1
                 """,
-                [key.upper(), key.upper(), key],
+                params,
             )
             row = cursor.fetchone()
             if row:
@@ -337,7 +342,11 @@ def _resolve_authenticated_member(user):
         Member.objects.filter(member_id__iexact=user.username).first()
         or _sync_single_member_from_koha(user.username)
     )
-    if member and member.user_id is None:
+    if member is None:
+        return None
+    if member.user_id is not None and member.user_id != user.id:
+        return None
+    if member.user_id is None:
         member.user = user
         member.save(update_fields=['user'])
     return member
@@ -414,29 +423,31 @@ def api_redeem_submit(request):
                 'error': 'Penukaran merchandise saat ini diprioritaskan untuk mahasiswa dan sivitas akademika umum.'
             }, status=403)
 
-    reward = Reward.objects.filter(id=reward_id, is_active=True).first()
-    if not reward:
-        return JsonResponse({'success': False, 'error': 'Hadiah tidak ditemukan atau tidak aktif.'}, status=404)
-
-    if reward.stock <= 0:
-        return JsonResponse({'success': False, 'error': 'Stok hadiah sudah habis.'}, status=400)
-
-    points = get_member_total_points(member.member_id)
-    if points < reward.points_cost:
-        return JsonResponse({
-            'success': False,
-            'error': f'Poin Anda tidak cukup. Poin Anda: {points} XP, Butuh: {reward.points_cost} XP.'
-        }, status=400)
-
     claim_code = f"UMS-REDEEM-{uuid.uuid4().hex[:6].upper()}"
 
     try:
         with transaction.atomic():
+            try:
+                locked_member = Member.objects.select_for_update().get(pk=member.pk)
+            except Member.DoesNotExist:
+                return JsonResponse({'success': False, 'error': 'Profil anggota tidak ditemukan.'}, status=404)
+
             locked_reward = Reward.objects.select_for_update().filter(id=reward_id, is_active=True).first()
             if not locked_reward:
                 return JsonResponse({'success': False, 'error': 'Hadiah tidak ditemukan atau tidak aktif.'}, status=404)
             if locked_reward.stock <= 0:
                 return JsonResponse({'success': False, 'error': 'Stok hadiah sudah habis.'}, status=400)
+
+            wallet_from = LeaderboardConfig.get_active_wallet_reset_date()
+            today = date.today()
+            show_librarians = config.show_librarians_in_leaderboard
+            for q_val in {locked_member.member_id, locked_member.member_id.strip().upper()}:
+                lm_key = "lm_" + hashlib.md5(
+                    f"{wallet_from}|{today}|{q_val}|{show_librarians}|{config.excluded_cardnumbers}".encode()
+                ).hexdigest()
+                cache.delete(lm_key)
+
+            points = get_member_total_points(locked_member.member_id)
             if points < locked_reward.points_cost:
                 return JsonResponse({
                     'success': False,
@@ -447,7 +458,7 @@ def api_redeem_submit(request):
             reward_name = locked_reward.name
 
             PointTransaction.objects.create(
-                cardnumber=member.member_id.strip().upper(),
+                cardnumber=locked_member.member_id.strip().upper(),
                 amount=-cost,
                 transaction_type='redeem',
                 description=f"Redeem Poin: {reward_name}",
@@ -459,13 +470,14 @@ def api_redeem_submit(request):
 
             RedemptionClaim.objects.create(
                 code=claim_code,
-                member=member,
+                member=locked_member,
                 reward=locked_reward,
                 points_spent=cost,
                 status='pending',
             )
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f'Terjadi kesalahan saat memproses penukaran: {str(e)}'}, status=500)
+    except Exception:
+        logger.exception("Error processing point redemption for member_id=%s reward_id=%s", member.member_id, reward_id)
+        return JsonResponse({'success': False, 'error': 'Terjadi kesalahan saat memproses penukaran poin.'}, status=500)
 
     cache.clear()
 

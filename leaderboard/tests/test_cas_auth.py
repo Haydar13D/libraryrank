@@ -227,3 +227,28 @@ class CASAuthTests(TestCase):
         user_absent.refresh_from_db()
         self.assertFalse(user_absent.is_staff)
         self.assertFalse(user_absent.is_superuser)
+
+    def test_empty_koha_email_clears_stale_user_and_member_email(self):
+        user = User.objects.create_user(username='L200220010', email='stale@ums.ac.id')
+        Member.objects.create(
+            member_id='L200220010',
+            name='Bima Lama',
+            role='student',
+            email='stale@ums.ac.id',
+            user=user,
+        )
+        request = _make_request()
+        mock_conn, _ = _mock_koha_connection(
+            ('L200220010', 'STD1', 'CS', 'Pratama', 'Bima', '')
+        )
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=user):
+            with patch('leaderboard.cas_backend.connections', {'koha': mock_conn}):
+                auth_user = self.backend.authenticate(
+                    request, ticket='ST-CLEAR-EMAIL', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNotNone(auth_user)
+        auth_user.refresh_from_db()
+        self.assertEqual(auth_user.email, '')
+        self.assertIsNone(auth_user.member.email)

@@ -355,7 +355,7 @@ def _resolve_authenticated_member(user):
 def _get_koha_primary_email(member_id, fallback_member=None, fallback_user=None):
     key = str(member_id or '').strip().upper()
     if not key:
-        return ''
+        return None
 
     try:
         with connections['koha'].cursor() as cursor:
@@ -369,17 +369,19 @@ def _get_koha_primary_email(member_id, fallback_member=None, fallback_user=None)
                 [key, key],
             )
             row = cursor.fetchone()
-            if row and row[0] and str(row[0]).strip():
-                return str(row[0]).strip()
     except Exception as e:
         logger.warning("Koha primary email lookup failed for %s: %s", key, e)
+    else:
+        if row is not None:
+            email = str(row[0] or '').strip()
+            return email or None
 
     fabricated = f"{key.lower()}@student.ums.ac.id"
     for obj in (fallback_user, fallback_member):
         candidate = (getattr(obj, 'email', None) or '').strip()
         if candidate and candidate.lower() != fabricated:
             return candidate
-    return ''
+    return None
 
 
 def api_redeem_submit(request):

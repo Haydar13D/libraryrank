@@ -102,8 +102,7 @@ class LibrarianCASBackend(CASBackend):
                 user.first_name = str(info['first_name'])[:150]
             if info.get('last_name'):
                 user.last_name = str(info['last_name'])[:150]
-            if info.get('email'):
-                user.email = str(info['email'])[:254]
+            user.email = str(info.get('email') or '')[:254]
 
             user.save()
 

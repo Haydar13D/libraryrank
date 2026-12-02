@@ -297,7 +297,7 @@ async function updateQuickSearch(q) {
       qAvatar.style.background = bg;
       qAvatar.style.color = text;
       qAvatar.style.overflow = 'hidden';
-      qAvatar.innerHTML = `<img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.name || p.id)}" alt="${p.name}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;\\'>${p.initials}</span>';">`;
+      qAvatar.innerHTML = `<img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.name || p.id)}" alt="${escapeHtml(p.name || '')}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;\\'>${escapeAttrJsText(p.initials)}</span>';">`;
 
       quickCard.style.display = 'flex';
       quickCard.onclick = () => fetchMemberDetail(p.id, role);
@@ -485,7 +485,7 @@ function renderNominations(noms) {
         </div>
         <div class="nom-card-body">
           <div class="nom-avatar-big" style="background:${bg};color:${text}">
-            <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(n.name || n.id)}" alt="${n.name}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:800;\\'>${n.initials}</span>';">
+            <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(n.name || n.id)}" alt="${escapeHtml(n.name || '')}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:800;\\'>${escapeAttrJsText(n.initials)}</span>';">
           </div>
           <div class="nom-info">
             <div class="nom-winner">${n.name}</div>
@@ -524,7 +524,7 @@ function renderList(containerId, items, forceRole, showRoleTag = false, scoreKey
         <div class="lb-col lb-col-rank ${rankCls}">${rankEl}</div>
         <div class="lb-col lb-col-user">
           <div class="lb-avatar" style="background:${bg};color:${text}">
-            <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.name || p.id)}" alt="${nameSafe}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.8rem;\\'>${p.initials || ''}</span>';">
+            <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.name || p.id)}" alt="${nameSafe}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.8rem;\\'>${escapeAttrJsText(p.initials)}</span>';">
           </div>
           <div class="lb-info">
             <div class="lb-name" title="${nameSafe}">${nameSafe}</div>
@@ -576,7 +576,7 @@ function renderPodium(containerId, items, role) {
         <div class="podium-avatar-wrap">
           ${cfg.cls === 'first' ? `<div class="podium-crown">${ICONS.crown(28, '#F59E0B')}</div>` : ''}
           <div class="podium-avatar" style="border: 2px solid ${cfg.medalColor}; background:var(--surface2);">
-            <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.name || p.id)}" alt="${p.name}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:800;\\'>${p.initials}</span>';">
+            <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.name || p.id)}" alt="${escapeHtml(p.name || '')}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:800;\\'>${escapeAttrJsText(p.initials)}</span>';">
           </div>
         </div>
         <div class="podium-name">${p.name}</div>
@@ -677,7 +677,7 @@ function renderTopPerFaculty(topList) {
     return `
       <div class="book-item">
         <div class="lb-avatar" style="${bg ? `background:${bg};color:${text}` : ''};width:36px;height:36px;font-size:.85rem;flex-shrink:0">
-          <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(t.name || t.id)}" alt="${t.name}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.85rem;\\'>${t.initials}</span>';">
+          <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(t.name || t.id)}" alt="${escapeHtml(t.name || '')}" style="width:100%; height:100%; object-fit:cover;" onerror="this.outerHTML='<span style=\\'background:${bg};color:${text};width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.85rem;\\'>${escapeAttrJsText(t.initials)}</span>';">
         </div>
         <div class="book-info">
           <div class="book-title">${t.name}</div>
@@ -699,6 +699,10 @@ function escapeHtml(unsafe) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
+}
+
+function escapeAttrJsText(unsafe) {
+  return escapeHtml(escapeHtml(unsafe || '').replace(/\\/g, '&#92;'));
 }
 
 const INDO_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -726,7 +730,7 @@ function renderModal(data, role) {
 
   const safeName = escapeHtml(data.name || '');
   const safeId = escapeHtml(data.id || '');
-  const safeInitials = escapeHtml(data.initials || '');
+  const safeInitials = escapeAttrJsText(data.initials || '');
   const safeFaculty = escapeHtml(data.faculty || data.department || '');
   const safeYear = escapeHtml(data.year || '');
   const lbResetLabel = data.leaderboard_reset_date ? `Aktif sejak ${formatIndoDateShort(data.leaderboard_reset_date)}` : '';
@@ -773,7 +777,7 @@ function renderModal(data, role) {
             <div style="background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; justify-content:space-between;">
               <div>
                 <div style="width:100%; height:90px; background:var(--surface); border-radius:6px; display:flex; align-items:center; justify-content:center; margin-bottom:10px; overflow:hidden;">
-                  <img src="${rewardImgSafe}" alt="${rewardNameSafe}" style="max-width:85%; max-height:85%; object-fit:contain;" onerror="this.src='https://placehold.co/120x80/1e2230/949cae?text=${encodeURIComponent(r.name || '')}';">
+                  <img src="${rewardImgSafe}" alt="${rewardNameSafe}" style="max-width:85%; max-height:85%; object-fit:contain;" onerror="this.src='https://placehold.co/120x80/1e2230/949cae?text=${encodeURIComponent(r.name || '').replace(/'/g, '%27')}';">
                 </div>
                 <div style="font-weight:700; font-size:0.85rem; color:var(--text); margin-bottom:4px; line-height:1.3;">${rewardNameSafe}</div>
                 <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; margin-bottom:10px;">

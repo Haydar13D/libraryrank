@@ -381,7 +381,34 @@ class RedeemFlowTests(TestCase):
         empty_koha, _ = _mock_koha_single_row(('',))
         with patch('leaderboard.views.connections', {'koha': empty_koha}):
             resolved_email = _get_koha_primary_email('L200220099', fallback_member=legacy_member)
-        self.assertFalse(resolved_email)
+        self.assertIsNone(resolved_email)
+
+        # Authoritative empty Koha email does not fall back to stale user/member email
+        stale_user = User.objects.create_user(username='L200220098', email='stale@ums.ac.id')
+        stale_member = Member.objects.create(
+            member_id='L200220098',
+            name='Stale',
+            email='stale@ums.ac.id',
+            user=stale_user,
+        )
+        with patch('leaderboard.views.connections', {'koha': empty_koha}):
+            cleared_email = _get_koha_primary_email(
+                'L200220098',
+                fallback_member=stale_member,
+                fallback_user=stale_user,
+            )
+        self.assertIsNone(cleared_email)
+
+        # Unreachable Koha DB falls back to non-fabricated user/member email
+        err_koha = MagicMock()
+        err_koha.cursor.return_value.__enter__.side_effect = RuntimeError('Koha DB unreachable')
+        with patch('leaderboard.views.connections', {'koha': err_koha}):
+            fallback_email = _get_koha_primary_email(
+                'L200220098',
+                fallback_member=stale_member,
+                fallback_user=stale_user,
+            )
+        self.assertEqual(fallback_email, 'stale@ums.ac.id')
 
     def test_context_processor_exposes_auth_member_data_and_login_url(self):
         factory = RequestFactory()
@@ -731,6 +758,40 @@ class PublicAuthUITests(TestCase):
         self.assertTrue(auth_data['isAuthenticated'])
         self.assertEqual(auth_data['memberId'], 'L200220901')
         self.assertEqual(auth_data['name'], 'Rina Putri')
+
+    @override_settings(CAS_LOCAL_DEV=True)
+    def test_local_dev_logout_uses_post_form_with_csrf_and_succeeds(self):
+        user = User.objects.create_user(username='L200220902')
+        Member.objects.create(member_id='L200220902', name='Bagus Pratama', role='student', user=user)
+        self.client.force_login(user)
+
+        resp = self.client.get('/')
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        form_match = re.search(
+            r'<form[^>]*method="post"[^>]*action="/accounts/dev-logout/"[^>]*>(.*?)</form>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(form_match, 'POST logout form for /accounts/dev-logout/ not found')
+        self.assertIn('csrfmiddlewaretoken', form_match.group(1))
+        self.assertIn('Keluar', form_match.group(1))
+
+        # Django 5 LogoutView rejects GET with 405
+        get_logout = self.client.get('/accounts/dev-logout/')
+        self.assertEqual(get_logout.status_code, 405)
+
+        # POST logs out cleanly and redirects to / (both form action and explicit ?next=/)
+        post_logout = self.client.post('/accounts/dev-logout/')
+        self.assertEqual(post_logout.status_code, 302)
+        self.assertEqual(post_logout['Location'], '/')
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+        self.client.force_login(user)
+        post_logout_next = self.client.post('/accounts/dev-logout/?next=/')
+        self.assertEqual(post_logout_next.status_code, 302)
+        self.assertEqual(post_logout_next['Location'], '/')
+        self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_reward_image_url_renders_in_catalog_slider(self):
         buf = BytesIO()

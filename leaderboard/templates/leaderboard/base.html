@@ -73,9 +73,10 @@
       <button type="button" id="btnMyClaims" class="header-btn header-btn-text" title="Lihat Kupon Penukaran Saya">
         Kupon Saya
       </button>
-      <a href="{{ auth_member_data.logoutUrl }}" class="header-btn header-btn-text header-btn-logout" title="Keluar dari Akun">
-        Keluar
-      </a>
+      <form method="post" action="{{ auth_member_data.logoutUrl|default:'/accounts/logout/?next=/' }}" style="display: inline; margin: 0;">
+        {% csrf_token %}
+        <button type="submit" class="header-btn header-btn-text header-btn-logout" title="Keluar dari akun SSO">Keluar</button>
+      </form>
       {% else %}
       <a href="{{ auth_member_data.loginUrl }}" class="btn-admin header-sso-login">
         Masuk SSO UMS

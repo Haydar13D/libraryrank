@@ -172,3 +172,58 @@ class CASAuthTests(TestCase):
                 )
 
         self.assertIsNone(auth_user)
+
+    def test_existing_faculty_preserved_when_branch_unmapped(self):
+        ft = Faculty.objects.create(name='Fakultas Teknik', code='FT')
+        Member.objects.create(member_id='L200220004', name='Eko Lama', role='student', faculty=ft)
+        user = User.objects.create_user(username='L200220004')
+        request = _make_request()
+        mock_conn, _ = _mock_koha_connection(
+            ('L200220004', 'STD1', 'PUSAT', 'Wijaya', 'Eko', 'eko@ums.ac.id')
+        )
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=user):
+            with patch('leaderboard.cas_backend.connections', {'koha': mock_conn}):
+                auth_user = self.backend.authenticate(
+                    request, ticket='ST-FACULTY', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNotNone(auth_user)
+        self.assertEqual(auth_user.member.faculty, ft)
+
+    def test_koha_db_error_and_cas_library_attributes_fail_closed(self):
+        # 1. Koha DB outage + CAS attribute mentioning "Ilmu Perpustakaan" must fail closed
+        user_err = User.objects.create_user(username='L200220005', is_staff=True, is_superuser=True)
+        req_err = _make_request()
+        req_err.session['attributes'] = {'prodi': 'Ilmu Perpustakaan', 'department': 'Library Science'}
+
+        err_conn = MagicMock()
+        err_conn.cursor.return_value.__enter__.side_effect = RuntimeError('Koha DB unreachable')
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=user_err):
+            with patch('leaderboard.cas_backend.connections', {'koha': err_conn}):
+                auth_err = self.backend.authenticate(
+                    req_err, ticket='ST-DBERR', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNone(auth_err)
+        user_err.refresh_from_db()
+        self.assertFalse(user_err.is_staff)
+        self.assertFalse(user_err.is_superuser)
+
+        # 2. User absent from Koha + CAS attribute mentioning "Ilmu Perpustakaan" must still be rejected
+        user_absent = User.objects.create_user(username='L200220006', is_staff=True, is_superuser=True)
+        req_absent = _make_request()
+        req_absent.session['attributes'] = {'prodi': 'Ilmu Perpustakaan'}
+        absent_conn, _ = _mock_koha_connection(None)
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=user_absent):
+            with patch('leaderboard.cas_backend.connections', {'koha': absent_conn}):
+                auth_absent = self.backend.authenticate(
+                    req_absent, ticket='ST-ABSENT', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNone(auth_absent)
+        user_absent.refresh_from_db()
+        self.assertFalse(user_absent.is_staff)
+        self.assertFalse(user_absent.is_superuser)

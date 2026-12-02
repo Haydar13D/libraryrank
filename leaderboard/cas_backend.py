@@ -20,17 +20,17 @@ class LibrarianCASBackend(CASBackend):
 
     def resolve_koha_patron(self, username, attributes=None):
         """
-        Resolve the given username against Koha borrowers and CAS attributes.
+        Resolve the given username against Koha borrowers.
+        Fails closed if Koha is unreachable or the patron is absent.
         Returns (allowed: bool, is_librarian: bool, info: dict).
         """
-        attributes = attributes or {}
         user_clean = (username or '').strip().upper()
         if not user_clean:
             return False, False, {}
 
         librarian_cats = [c.upper() for c in getattr(settings, 'KOHA_LIBRARIAN_CATEGORIES', ['LIBRARIAN'])]
 
-        # 1. Query Koha database for patron identity and category
+        # Query Koha database for patron identity and category
         try:
             with connections['koha'].cursor() as cursor:
                 cursor.execute(
@@ -43,65 +43,48 @@ class LibrarianCASBackend(CASBackend):
                     [user_clean, user_clean],
                 )
                 row = cursor.fetchone()
-                if row:
-                    cardnumber, cat_raw, branch_raw, surname, firstname, email = row
-                    cat = (cat_raw or '').strip().upper()
-                    branch = (branch_raw or '').strip()
-                    first_name = (firstname or '').strip()
-                    last_name = (surname or '').strip()
-                    full_name = f"{first_name} {last_name}".strip()
-                    email_clean = (email or '').strip()
-                    card_clean = str(cardnumber).strip().upper()[:20] if cardnumber else ''
-
-                    is_librarian = cat in librarian_cats
-                    role = _get_role_from_category(cat)
-                    name_upper = full_name.upper()
-
-                    if (
-                        (not is_librarian and role == 'unknown')
-                        or 'STAT' in cat
-                        or 'STATISTICAL' in name_upper
-                        or 'ADMIN' in name_upper
-                    ):
-                        logger.info(
-                            f"User {user_clean} rejected: Koha category='{cat}', role='{role}'."
-                        )
-                        return False, False, {'category': cat}
-
-                    effective_role = role if role != 'unknown' else 'staff'
-                    return True, is_librarian, {
-                        'cardnumber': card_clean,
-                        'category': cat,
-                        'role': effective_role,
-                        'branch': branch,
-                        'first_name': first_name,
-                        'last_name': last_name,
-                        'full_name': full_name or card_clean,
-                        'email': email_clean,
-                    }
         except Exception as e:
             logger.warning(f"Koha DB check error during CAS auth: {e}")
+            return False, False, {}
 
-        # 2. Fallback: Check CAS attributes specifically for library staff/librarians
-        librarian_keywords = ['perpustakaan', 'library', 'pustakawan', 'librarian']
-        for key, val in attributes.items():
-            val_str = str(val).lower()
-            if any(kw in val_str for kw in librarian_keywords):
-                first_name = str(attributes.get('givenName') or attributes.get('cn') or '').strip()
-                last_name = str(attributes.get('sn') or '').strip()
-                email_clean = str(attributes.get('mail') or attributes.get('email') or '').strip()
-                return True, True, {
-                    'cardnumber': '',
-                    'category': 'CAS_LIBRARIAN',
-                    'role': 'staff',
-                    'branch': '',
-                    'first_name': first_name,
-                    'last_name': last_name,
-                    'full_name': f"{first_name} {last_name}".strip() or user_clean,
-                    'email': email_clean,
-                }
+        if not row:
+            return False, False, {}
 
-        return False, False, {}
+        cardnumber, cat_raw, branch_raw, surname, firstname, email = row
+        cat = (cat_raw or '').strip().upper()
+        branch = (branch_raw or '').strip()
+        first_name = (firstname or '').strip()
+        last_name = (surname or '').strip()
+        full_name = f"{first_name} {last_name}".strip()
+        email_clean = (email or '').strip()
+        card_clean = str(cardnumber).strip().upper()[:20] if cardnumber else ''
+
+        is_librarian = cat in librarian_cats
+        role = _get_role_from_category(cat)
+        name_upper = full_name.upper()
+
+        if (
+            (not is_librarian and role == 'unknown')
+            or 'STAT' in cat
+            or 'STATISTICAL' in name_upper
+            or 'ADMIN' in name_upper
+        ):
+            logger.info(
+                f"User {user_clean} rejected: Koha category='{cat}', role='{role}'."
+            )
+            return False, False, {'category': cat}
+
+        effective_role = role if role != 'unknown' else 'staff'
+        return True, is_librarian, {
+            'cardnumber': card_clean,
+            'category': cat,
+            'role': effective_role,
+            'branch': branch,
+            'first_name': first_name,
+            'last_name': last_name,
+            'full_name': full_name or card_clean,
+            'email': email_clean,
+        }
 
     def authenticate(self, request, ticket=None, service=None):
         user = super().authenticate(request, ticket=ticket, service=service)
@@ -132,16 +115,18 @@ class LibrarianCASBackend(CASBackend):
                 faculty = Faculty.objects.filter(code=branch).first() if branch else None
                 member_name = (info.get('full_name') or cardnumber)[:150]
                 member_email = info.get('email') or None
+                member_defaults = {
+                    'user': user,
+                    'name': member_name,
+                    'role': info.get('role') or 'student',
+                    'email': member_email,
+                    'is_active': True,
+                }
+                if faculty is not None:
+                    member_defaults['faculty'] = faculty
                 Member.objects.update_or_create(
                     member_id=cardnumber,
-                    defaults={
-                        'user': user,
-                        'name': member_name,
-                        'role': info.get('role') or 'student',
-                        'faculty': faculty,
-                        'email': member_email,
-                        'is_active': True,
-                    },
+                    defaults=member_defaults,
                 )
 
             return user

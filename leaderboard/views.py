@@ -239,11 +239,15 @@ def export_pdf(request):
 
 from django.views.decorators.csrf import csrf_exempt
 from django.core.cache import cache
+from django.core.exceptions import ObjectDoesNotExist
 from django.core.mail import send_mail
 from django.conf import settings
 from django.utils import timezone
-import random
-from django.db import models
+from django.db import models, transaction
+import logging
+import uuid
+
+logger = logging.getLogger(__name__)
 
 def get_member_total_points(cardnumber):
     """Mengembalikan saldo poin yang siap ditukarkan (Available XP / Net Poin)."""
@@ -275,208 +279,198 @@ def get_member_gross_points(cardnumber):
 
 
 def _sync_single_member_from_koha(member_id):
+    key = str(member_id or '').strip()
+    if not key:
+        return None
+    existing = Member.objects.filter(member_id__iexact=key).first()
+    if existing:
+        return existing
+
     try:
         from .models import Faculty
         from .koha_utils import _get_role_from_category
         with connections['koha'].cursor() as cursor:
-            cursor.execute("SELECT cardnumber, surname, firstname, categorycode, branchcode, email FROM borrowers WHERE cardnumber = %s OR borrowernumber = %s LIMIT 1", [member_id, member_id])
+            cursor.execute(
+                """
+                SELECT cardnumber, surname, firstname, categorycode, branchcode, email
+                FROM borrowers
+                WHERE UPPER(cardnumber) = %s OR UPPER(userid) = %s OR borrowernumber = %s
+                LIMIT 1
+                """,
+                [key.upper(), key.upper(), key],
+            )
             row = cursor.fetchone()
             if row:
                 cnum, sur, first, cat, branch, mail = row
-                name = f"{(first or '').strip()} {(sur or '').strip()}".strip() or str(cnum or member_id)
+                canonical_id = str(cnum or key).strip().upper()[:20]
+                existing = Member.objects.filter(member_id__iexact=canonical_id).first()
+                if existing:
+                    return existing
+                name = f"{(first or '').strip()} {(sur or '').strip()}".strip() or canonical_id
+                role = _get_role_from_category(cat)
+                email_clean = (mail or '').strip()[:254] or None
+                faculty = Faculty.objects.filter(code=(branch or '').strip()).first()
                 return Member.objects.create(
-                    member_id=str(cnum or member_id)[:20],
+                    member_id=canonical_id,
                     name=name[:150],
-                    role=_get_role_from_category(cat) if _get_role_from_category(cat) != 'unknown' else 'student',
-                    faculty=Faculty.objects.filter(code=branch).first(),
-                    email=mail.strip() if mail and mail.strip() else f"{member_id.lower()}@student.ums.ac.id",
-                    is_active=True
+                    role=role if role != 'unknown' else 'student',
+                    faculty=faculty,
+                    email=email_clean,
+                    is_active=True,
                 )
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("Koha single member sync error for %s: %s", key, e)
     return None
 
-@csrf_exempt
-def api_request_otp(request):
+
+def _resolve_authenticated_member(user):
+    if not user or not user.is_authenticated:
+        return None
+    try:
+        member = user.member
+    except ObjectDoesNotExist:
+        member = None
+    if member:
+        return member
+
+    member = (
+        Member.objects.filter(member_id__iexact=user.username).first()
+        or _sync_single_member_from_koha(user.username)
+    )
+    if member and member.user_id is None:
+        member.user = user
+        member.save(update_fields=['user'])
+    return member
+
+
+def _get_koha_primary_email(member_id, fallback_member=None, fallback_user=None):
+    key = str(member_id or '').strip().upper()
+    if not key:
+        return ''
+
+    try:
+        with connections['koha'].cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT email
+                FROM borrowers
+                WHERE UPPER(cardnumber) = %s OR UPPER(userid) = %s
+                LIMIT 1
+                """,
+                [key, key],
+            )
+            row = cursor.fetchone()
+            if row and row[0] and str(row[0]).strip():
+                return str(row[0]).strip()
+    except Exception as e:
+        logger.warning("Koha primary email lookup failed for %s: %s", key, e)
+
+    fabricated = f"{key.lower()}@student.ums.ac.id"
+    for obj in (fallback_user, fallback_member):
+        candidate = (getattr(obj, 'email', None) or '').strip()
+        if candidate and candidate.lower() != fabricated:
+            return candidate
+    return ''
+
+
+def api_redeem_submit(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
-    
+
+    if not request.user.is_authenticated:
+        return JsonResponse({
+            'success': False,
+            'login_required': True,
+            'error': 'Silakan login dengan akun UMS terlebih dahulu.',
+        }, status=401)
+
+    member = _resolve_authenticated_member(request.user)
+    if not member:
+        return JsonResponse({'success': False, 'error': 'Profil anggota tidak ditemukan.'}, status=404)
+
     try:
         data = json.loads(request.body) if request.body else request.POST
     except Exception:
         data = request.POST
-        
-    member_id = data.get('member_id', '').strip().upper()
-    reward_id = data.get('reward_id')
-    
-    if not member_id or not reward_id:
-        return JsonResponse({'success': False, 'error': 'NIM dan ID Hadiah harus diisi.'}, status=400)
 
-    if cache.get(f"otp_locked_{member_id}"):
-        return JsonResponse({'success': False, 'error': 'Terlalu banyak percobaan OTP gagal. Akun dibatasi sementara selama 10 menit demi keamanan.'}, status=429)
-
-    if cache.get(f"otp_cooldown_{member_id}"):
-        return JsonResponse({'success': False, 'error': 'Silakan tunggu 60 detik sebelum meminta kode OTP kembali.'}, status=429)
-        
-    member = Member.objects.filter(member_id=member_id).first() or _sync_single_member_from_koha(member_id)
-    if not member:
-        return JsonResponse({'success': False, 'error': 'NIM/ID Anggota tidak terdaftar.'}, status=404)
+    raw_reward_id = data.get('reward_id') if isinstance(data, dict) else request.POST.get('reward_id')
+    try:
+        if isinstance(raw_reward_id, bool):
+            raise ValueError()
+        reward_id = int(raw_reward_id)
+        if reward_id <= 0:
+            raise ValueError()
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': 'ID Hadiah tidak valid.'}, status=400)
 
     config = LeaderboardConfig.get_config()
     if not config.allow_librarians_to_redeem:
-        cat_code = get_patron_category(member_id)
-        if cat_code == 'LIBRARIAN':
+        librarian_cats = [c.upper() for c in getattr(settings, 'KOHA_LIBRARIAN_CATEGORIES', ['LIBRARIAN'])]
+        cat_code = get_patron_category(member.member_id)
+        is_librarian = (cat_code in librarian_cats) if cat_code else bool(request.user.is_staff)
+        if is_librarian:
             return JsonResponse({
                 'success': False,
                 'error': 'Penukaran merchandise saat ini diprioritaskan untuk mahasiswa dan sivitas akademika umum.'
             }, status=403)
-        
+
     reward = Reward.objects.filter(id=reward_id, is_active=True).first()
     if not reward:
         return JsonResponse({'success': False, 'error': 'Hadiah tidak ditemukan atau tidak aktif.'}, status=404)
-        
+
     if reward.stock <= 0:
         return JsonResponse({'success': False, 'error': 'Stok hadiah sudah habis.'}, status=400)
-        
-    points = get_member_total_points(member_id)
+
+    points = get_member_total_points(member.member_id)
     if points < reward.points_cost:
         return JsonResponse({
-            'success': False, 
+            'success': False,
             'error': f'Poin Anda tidak cukup. Poin Anda: {points} XP, Butuh: {reward.points_cost} XP.'
         }, status=400)
-        
-    otp = str(random.randint(100000, 999999))
-    cache.set(f"otp_{member_id}", {'otp': otp, 'reward_id': reward_id}, 180)
-    cache.set(f"otp_cooldown_{member_id}", True, 60)
-    
-    email = member.email
-    if not email:
-        email = f"{member_id.lower()}@student.ums.ac.id"
-        
-    subject = "[UMSLibrary] Kode OTP Verifikasi Penukaran Poin"
-    message = f"""Halo {member.name},
 
-Anda sedang mengajukan penukaran poin LibraryRank untuk reward:
-• {reward.name} ({reward.points_cost} XP)
-
-Berikut adalah kode verifikasi OTP Anda:
-[ {otp} ]
-
-Kode ini berlaku selama 3 menit. Demi keamanan poin Anda, jangan berikan kode ini kepada siapa pun.
-
-Salam Hangat,
-Team UMSLibrary
-"""
-    
-    email_parts = email.split('@')
-    name_part = email_parts[0]
-    domain_part = email_parts[1]
-    if len(name_part) > 2:
-        masked_name = name_part[0] + '***' + name_part[-1]
-    else:
-        masked_name = '***'
-    masked_email = f"{masked_name}@{domain_part}"
-
-    email_sent = False
-    try:
-        send_mail(
-            subject,
-            message,
-            settings.DEFAULT_FROM_EMAIL or 'noreply@ums.ac.id',
-            [email],
-            fail_silently=False,
-        )
-        email_sent = True
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).warning("SMTP error delivering OTP to %s: %s", email, e)
-        
-    return JsonResponse({
-        'success': True,
-        'email_masked': masked_email,
-        'email_sent': email_sent,
-        'message': 'OTP berhasil dikirim ke email kampus.'
-    })
-
-
-@csrf_exempt
-def api_verify_otp_and_redeem(request):
-    if request.method != 'POST':
-        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
-        
-    try:
-        data = json.loads(request.body) if request.body else request.POST
-    except Exception:
-        data = request.POST
-        
-    member_id = data.get('member_id', '').strip().upper()
-    otp_input = data.get('otp', '').strip()
-    
-    if not member_id or not otp_input:
-        return JsonResponse({'success': False, 'error': 'NIM dan OTP harus diisi.'}, status=400)
-
-    if cache.get(f"otp_locked_{member_id}"):
-        return JsonResponse({'success': False, 'error': 'Terlalu banyak percobaan OTP salah. Akun dibatasi sementara selama 10 menit demi keamanan.'}, status=429)
-        
-    cached_data = cache.get(f"otp_{member_id}")
-    if not cached_data:
-        return JsonResponse({'success': False, 'error': 'Kode OTP sudah kadaluarsa atau belum diajukan.'}, status=400)
-        
-    if cached_data['otp'] != otp_input:
-        attempts_key = f"otp_attempts_{member_id}"
-        attempts = cache.get(attempts_key, 0) + 1
-        if attempts >= 3:
-            cache.delete(f"otp_{member_id}")
-            cache.delete(attempts_key)
-            cache.set(f"otp_locked_{member_id}", True, 600)
-            return JsonResponse({'success': False, 'error': 'Kode OTP salah 3 kali. Kode dibatalkan dan permintaan dibatasi 10 menit demi keamanan.'}, status=429)
-        else:
-            cache.set(attempts_key, attempts, 180)
-            return JsonResponse({'success': False, 'error': f'Kode OTP salah. Sisa percobaan: {3 - attempts}.'}, status=400)
-        
-    reward_id = cached_data['reward_id']
-    member = Member.objects.filter(member_id=member_id).first()
-    reward = Reward.objects.filter(id=reward_id, is_active=True).first()
-    
-    if not member or not reward:
-        return JsonResponse({'success': False, 'error': 'Data anggota atau hadiah tidak valid.'}, status=400)
-        
-    if reward.stock <= 0:
-        return JsonResponse({'success': False, 'error': 'Stok hadiah sudah habis.'}, status=400)
-        
-    points = get_member_total_points(member_id)
-    if points < reward.points_cost:
-        return JsonResponse({'success': False, 'error': 'Poin Anda tidak cukup.'}, status=400)
-        
-    cache.delete(f"otp_{member_id}")
-    cache.delete(f"otp_attempts_{member_id}")
-    
-    from django.db import transaction
-    import uuid
-    
     claim_code = f"UMS-REDEEM-{uuid.uuid4().hex[:6].upper()}"
-    
+
     try:
         with transaction.atomic():
+            locked_reward = Reward.objects.select_for_update().filter(id=reward_id, is_active=True).first()
+            if not locked_reward:
+                return JsonResponse({'success': False, 'error': 'Hadiah tidak ditemukan atau tidak aktif.'}, status=404)
+            if locked_reward.stock <= 0:
+                return JsonResponse({'success': False, 'error': 'Stok hadiah sudah habis.'}, status=400)
+            if points < locked_reward.points_cost:
+                return JsonResponse({
+                    'success': False,
+                    'error': f'Poin Anda tidak cukup. Poin Anda: {points} XP, Butuh: {locked_reward.points_cost} XP.'
+                }, status=400)
+
+            cost = locked_reward.points_cost
+            reward_name = locked_reward.name
+
             PointTransaction.objects.create(
-                cardnumber=member_id,
-                amount=-reward.points_cost,
+                cardnumber=member.member_id.strip().upper(),
+                amount=-cost,
                 transaction_type='redeem',
-                description=f"Redeem Poin: {reward.name}"
+                description=f"Redeem Poin: {reward_name}",
             )
-            
-            reward.stock = models.F('stock') - 1
-            reward.save()
-            reward.refresh_from_db()
-            
-            claim = RedemptionClaim.objects.create(
+
+            locked_reward.stock = models.F('stock') - 1
+            locked_reward.save(update_fields=['stock'])
+            locked_reward.refresh_from_db()
+
+            RedemptionClaim.objects.create(
                 code=claim_code,
                 member=member,
-                reward=reward,
-                status='pending'
+                reward=locked_reward,
+                points_spent=cost,
+                status='pending',
             )
-            
-        email = member.email or f"{member_id.lower()}@student.ums.ac.id"
+    except Exception as e:
+        return JsonResponse({'success': False, 'error': f'Terjadi kesalahan saat memproses penukaran: {str(e)}'}, status=500)
+
+    cache.clear()
+
+    email = _get_koha_primary_email(member.member_id, fallback_member=member, fallback_user=request.user)
+    if email:
         subject = f"[UMSLibrary] Konfirmasi Penukaran Poin Berhasil - {claim_code}"
         message = f"""Halo {member.name},
 
@@ -484,9 +478,9 @@ Selamat! Penukaran poin Anda telah berhasil diproses.
 
 Detail Penukaran:
 -----------------------------------------------
-• NIM/ID           : {member_id}
-• Merchandise      : {reward.name}
-• Poin Terpotong   : {reward.points_cost} XP
+• NIM/ID           : {member.member_id}
+• Merchandise      : {reward_name}
+• Poin Terpotong   : {cost} XP
 • Kode Unik Kupon  : {claim_code}
 • Tanggal Penukaran: {timezone.now().strftime('%d %B %Y %H:%M')}
 -----------------------------------------------
@@ -507,23 +501,63 @@ Team UMSLibrary
                 fail_silently=False,
             )
         except Exception as e:
-            print(f"=== EMAIL CONFIRMATION SENT TO {email} (SMTP error fallback) ===")
-            print(f"SMTP Error Details: {e}")
-            print(message)
-            print("==========================================================================")
-            
-        cache.clear()
-        
+            logger.warning("SMTP error delivering redeem confirmation to %s: %s", email, e)
+
+    return JsonResponse({
+        'success': True,
+        'message': 'Penukaran poin berhasil!',
+        'code': claim_code,
+        'reward_name': reward_name,
+        'points_cost': cost,
+        'remaining_points': points - cost,
+    })
+
+
+def api_my_claims(request):
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+
+    if not request.user.is_authenticated:
         return JsonResponse({
-            'success': True,
-            'message': 'Penukaran poin berhasil!',
-            'code': claim_code,
-            'reward_name': reward.name,
-            'points_cost': reward.points_cost,
-            'remaining_points': points - reward.points_cost
-        })
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f'Terjadi kesalahan saat memproses penukaran: {str(e)}'}, status=500)
+            'success': False,
+            'login_required': True,
+            'error': 'Silakan login terlebih dahulu.',
+        }, status=401)
+
+    member = _resolve_authenticated_member(request.user)
+    if not member:
+        return JsonResponse({'success': True, 'claims': []})
+
+    claims_qs = RedemptionClaim.objects.filter(member=member).select_related('reward').order_by('-created_at')
+    claims = [
+        {
+            'code': c.code,
+            'reward_name': c.reward.name,
+            'points_spent': c.points_spent,
+            'status': c.status,
+            'status_display': c.get_status_display(),
+            'created_at': c.created_at.isoformat() if c.created_at else None,
+            'claimed_at': c.claimed_at.isoformat() if c.claimed_at else None,
+        }
+        for c in claims_qs
+    ]
+    return JsonResponse({'success': True, 'claims': claims})
+
+
+@csrf_exempt
+def api_request_otp(request):
+    return JsonResponse({
+        'success': False,
+        'error': 'Penukaran poin sekarang menggunakan Login CAS SSO UMS.',
+    }, status=410)
+
+
+@csrf_exempt
+def api_verify_otp_and_redeem(request):
+    return JsonResponse({
+        'success': False,
+        'error': 'Penukaran poin sekarang menggunakan Login CAS SSO UMS.',
+    }, status=410)
 
 
 def seminar_page(request):

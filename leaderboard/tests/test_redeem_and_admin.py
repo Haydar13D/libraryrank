@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.cache import cache
 from django.test import Client, RequestFactory, TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from leaderboard.context_processors import cas_settings
@@ -495,3 +496,190 @@ class RedeemFlowTests(TestCase):
         body = resp.json()
         self.assertFalse(body['success'])
         self.assertNotIn('secret internal DB details', body['error'])
+
+
+class AdminClaimAndConfigTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.staff_user = User.objects.create_user(
+            username='admin_lib',
+            password='pw',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.client.force_login(self.staff_user)
+
+    def test_process_claim_does_not_deduct_points_twice_and_clears_cache(self):
+        member = Member.objects.create(member_id='L200220101', name='Sinta')
+        reward = Reward.objects.create(name='Tumbler', description='x', points_cost=50, stock=3)
+        PointTransaction.objects.create(
+            cardnumber=member.member_id,
+            amount=-50,
+            transaction_type='redeem',
+            description='Redeem Poin: Tumbler',
+        )
+        claim = RedemptionClaim.objects.create(
+            code='UMS-REDEEM-PROC01',
+            member=member,
+            reward=reward,
+            points_spent=50,
+            status='pending',
+        )
+
+        cache.set('admin_test_cache_key', 'warm', 300)
+        url = reverse('admin:process_redemption_claim', args=[claim.id])
+        resp = self.client.get(url)
+
+        self.assertEqual(resp.status_code, 302)
+        claim.refresh_from_db()
+        self.assertEqual(claim.status, 'claimed')
+        self.assertIsNotNone(claim.claimed_at)
+        self.assertEqual(PointTransaction.objects.filter(transaction_type='redeem').count(), 1)
+        self.assertIsNone(cache.get('admin_test_cache_key'))
+
+    def test_reject_claim_refunds_original_points_spent_even_if_reward_price_changed(self):
+        member = Member.objects.create(member_id='L200220102', name='Bima')
+        reward = Reward.objects.create(name='Hoodie', description='x', points_cost=50, stock=4)
+        PointTransaction.objects.create(
+            cardnumber=member.member_id,
+            amount=-50,
+            transaction_type='redeem',
+            description='Redeem Poin: Hoodie',
+        )
+        claim = RedemptionClaim.objects.create(
+            code='UMS-REDEEM-REJ001',
+            member=member,
+            reward=reward,
+            points_spent=50,
+            status='pending',
+        )
+
+        # Admin raises reward price after claim submission
+        reward.points_cost = 90
+        reward.save()
+
+        cache.set('admin_reject_cache_key', 'warm', 300)
+        url = reverse('admin:reject_redemption_claim', args=[claim.id])
+        resp = self.client.get(url)
+
+        self.assertEqual(resp.status_code, 302)
+        claim.refresh_from_db()
+        reward.refresh_from_db()
+        self.assertEqual(claim.status, 'rejected')
+        self.assertEqual(reward.stock, 5)
+
+        refund_txs = PointTransaction.objects.filter(transaction_type='redeem', amount__gt=0)
+        self.assertEqual(refund_txs.count(), 1)
+        refund_tx = refund_txs.first()
+        self.assertEqual(refund_tx.amount, 50)
+        self.assertEqual(refund_tx.cardnumber, member.member_id)
+        self.assertIsNone(cache.get('admin_reject_cache_key'))
+
+    def test_mark_as_claimed_bulk_action_ignores_rejected_claims(self):
+        member = Member.objects.create(member_id='L200220103', name='Nadia')
+        reward = Reward.objects.create(name='Pin', description='x', points_cost=10, stock=5)
+        pending_claim = RedemptionClaim.objects.create(
+            code='UMS-REDEEM-BULK01',
+            member=member,
+            reward=reward,
+            points_spent=10,
+            status='pending',
+        )
+        rejected_claim = RedemptionClaim.objects.create(
+            code='UMS-REDEEM-BULK02',
+            member=member,
+            reward=reward,
+            points_spent=10,
+            status='rejected',
+        )
+
+        cache.set('admin_bulk_cache_key', 'warm', 300)
+        changelist_url = reverse('admin:leaderboard_redemptionclaim_changelist')
+        resp = self.client.post(
+            changelist_url,
+            {
+                'action': 'mark_as_claimed',
+                '_selected_action': [str(pending_claim.id), str(rejected_claim.id)],
+            },
+        )
+
+        self.assertEqual(resp.status_code, 302)
+        pending_claim.refresh_from_db()
+        rejected_claim.refresh_from_db()
+        self.assertEqual(pending_claim.status, 'claimed')
+        self.assertIsNotNone(pending_claim.claimed_at)
+        self.assertEqual(rejected_claim.status, 'rejected')
+        self.assertIsNone(cache.get('admin_bulk_cache_key'))
+
+    def test_admin_quick_reset_wallet_does_not_overwrite_leaderboard_reset(self):
+        config = LeaderboardConfig.objects.create(
+            reset_mode='manual',
+            manual_reset_date=date(2026, 9, 15),
+            wallet_reset_mode='auto_yearly',
+            wallet_yearly_reset_month=8,
+            wallet_manual_reset_date=None,
+            wallet_start_date=date(2026, 8, 1),
+        )
+
+        cache.set('admin_wallet_reset_cache_key', 'warm', 300)
+        url = reverse('admin:leaderboard_config_reset_wallet_today')
+        resp = self.client.get(url)
+
+        self.assertEqual(resp.status_code, 302)
+        config.refresh_from_db()
+        self.assertEqual(config.reset_mode, 'manual')
+        self.assertEqual(config.manual_reset_date, date(2026, 9, 15))
+        self.assertEqual(config.wallet_reset_mode, 'manual')
+        self.assertEqual(config.wallet_manual_reset_date, date.today())
+        self.assertIsNone(cache.get('admin_wallet_reset_cache_key'))
+
+    def test_admin_quick_auto_yearly_wallet_and_changeform_dual_cards(self):
+        config = LeaderboardConfig.objects.create(
+            reset_mode='auto_semester',
+            wallet_reset_mode='manual',
+            wallet_manual_reset_date=date(2026, 10, 1),
+            wallet_start_date=date(2026, 8, 1),
+        )
+
+        cache.set('admin_wallet_auto_cache_key', 'warm', 300)
+        url = reverse('admin:leaderboard_config_auto_yearly_wallet')
+        resp = self.client.get(url)
+
+        self.assertEqual(resp.status_code, 302)
+        config.refresh_from_db()
+        self.assertEqual(config.reset_mode, 'auto_semester')
+        self.assertEqual(config.wallet_reset_mode, 'auto_yearly')
+        self.assertIsNone(cache.get('admin_wallet_auto_cache_key'))
+
+        change_url = reverse('admin:leaderboard_leaderboardconfig_change', args=[config.id])
+        page = self.client.get(change_url)
+        self.assertEqual(page.status_code, 200)
+        content = page.content.decode('utf-8')
+        self.assertIn('Reset Klasemen Hari Ini', content)
+        self.assertIn('Reset Poin Belanja Hari Ini', content)
+        self.assertIn(reverse('admin:leaderboard_config_reset_wallet_today'), content)
+        self.assertIn(reverse('admin:leaderboard_config_auto_yearly_wallet'), content)
+
+    def test_reprocessing_already_rejected_or_claimed_claim_is_noop(self):
+        member = Member.objects.create(member_id='L200220104', name='Tono')
+        reward = Reward.objects.create(name='Sticker', description='x', points_cost=20, stock=2)
+        claim = RedemptionClaim.objects.create(
+            code='UMS-REDEEM-NOOP01',
+            member=member,
+            reward=reward,
+            points_spent=20,
+            status='pending',
+        )
+
+        reject_url = reverse('admin:reject_redemption_claim', args=[claim.id])
+        process_url = reverse('admin:process_redemption_claim', args=[claim.id])
+
+        self.client.get(reject_url)
+        self.client.get(reject_url)
+        self.client.get(process_url)
+
+        claim.refresh_from_db()
+        reward.refresh_from_db()
+        self.assertEqual(claim.status, 'rejected')
+        self.assertEqual(reward.stock, 3)
+        self.assertEqual(PointTransaction.objects.filter(transaction_type='redeem', amount__gt=0).count(), 1)

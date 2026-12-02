@@ -1,5 +1,7 @@
 from django.contrib import admin, messages
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import F
 from unfold.admin import ModelAdmin
 from unfold.decorators import display, action
 from django.core.management import call_command
@@ -21,22 +23,41 @@ from django.core.cache import cache
 
 @admin.register(LeaderboardConfig)
 class LeaderboardConfigAdmin(ModelAdmin):
-    list_display = ['reset_mode', 'get_active_reset_date', 'show_librarians_in_leaderboard', 'allow_librarians_to_redeem']
+    list_display = [
+        'reset_mode',
+        'get_active_reset_date',
+        'wallet_reset_mode',
+        'get_active_wallet_reset_date',
+        'show_librarians_in_leaderboard',
+        'allow_librarians_to_redeem',
+    ]
     change_form_before_template = 'leaderboard/admin/leaderboard_config_banner.html'
     
     conditional_fields = {
         'yearly_reset_month': 'reset_mode === "auto_yearly"',
         'manual_reset_date': 'reset_mode === "manual"',
+        'wallet_yearly_reset_month': 'wallet_reset_mode === "auto_yearly"',
+        'wallet_manual_reset_date': 'wallet_reset_mode === "manual"',
+        'wallet_start_date': 'wallet_reset_mode !== "manual"',
     }
 
     fieldsets = (
-        ('Pengaturan Siklus Musim / Reset Poin', {
+        ('Pengaturan Siklus Klasemen (XP Kompetisi & Level)', {
             'fields': (
                 'reset_mode',
                 'yearly_reset_month',
                 'manual_reset_date',
             ),
-            'description': 'Pilih sistem reset yang Anda inginkan. Jika memilih Otomatis Semester, sistem akan bekerja mandiri tanpa perlu disetel ulang.'
+            'description': 'Pilih sistem reset klasemen dan level musiman yang Anda inginkan. Jika memilih Otomatis Semester, sistem akan bekerja mandiri tanpa perlu disetel ulang.'
+        }),
+        ('Pengaturan Siklus Poin Belanja (Saldo Tukar Merchandise)', {
+            'fields': (
+                'wallet_reset_mode',
+                'wallet_yearly_reset_month',
+                'wallet_manual_reset_date',
+                'wallet_start_date',
+            ),
+            'description': 'Pilih sistem kapan saldo poin penukaran merchandise (Shopping Wallet) di-reset menjadi 0. Jadwal ini terpisah penuh dari reset klasemen.'
         }),
         ('Visibilitas Staf Perpustakaan & Patron Tertentu', {
             'fields': (
@@ -55,17 +76,26 @@ class LeaderboardConfigAdmin(ModelAdmin):
     def has_add_permission(self, request):
         return not LeaderboardConfig.objects.exists()
 
-    @display(description='Tanggal Reset Aktif')
+    @display(description='Reset Klasemen Aktif')
     def get_active_reset_date(self, obj):
         return LeaderboardConfig.get_active_reset_date()
+
+    @display(description='Reset Poin Belanja Aktif')
+    def get_active_wallet_reset_date(self, obj):
+        return LeaderboardConfig.get_active_wallet_reset_date()
 
     def changeform_view(self, request, object_id=None, form_url='', extra_context=None):
         extra_context = extra_context or {}
         active_date = LeaderboardConfig.get_active_reset_date()
+        active_wallet_date = LeaderboardConfig.get_active_wallet_reset_date()
         try:
             extra_context['active_reset_date_formatted'] = active_date.strftime('%d %B %Y')
         except Exception:
             extra_context['active_reset_date_formatted'] = str(active_date)
+        try:
+            extra_context['active_wallet_reset_date_formatted'] = active_wallet_date.strftime('%d %B %Y')
+        except Exception:
+            extra_context['active_wallet_reset_date_formatted'] = str(active_wallet_date)
         return super().changeform_view(request, object_id, form_url, extra_context=extra_context)
 
     def get_urls(self):
@@ -73,13 +103,13 @@ class LeaderboardConfigAdmin(ModelAdmin):
         custom_urls = [
             path('quick-reset-today/', self.admin_site.admin_view(self.quick_reset_today_view), name='leaderboard_config_reset_today'),
             path('quick-auto-semester/', self.admin_site.admin_view(self.quick_auto_semester_view), name='leaderboard_config_auto_semester'),
+            path('quick-reset-wallet-today/', self.admin_site.admin_view(self.quick_reset_wallet_today_view), name='leaderboard_config_reset_wallet_today'),
+            path('quick-auto-yearly-wallet/', self.admin_site.admin_view(self.quick_auto_yearly_wallet_view), name='leaderboard_config_auto_yearly_wallet'),
         ]
         return custom_urls + urls
 
     def quick_reset_today_view(self, request):
-        config = LeaderboardConfig.objects.first()
-        if not config:
-            config = LeaderboardConfig.objects.create()
+        config = LeaderboardConfig.get_config()
         
         today = date.today()
         config.reset_mode = 'manual'
@@ -89,15 +119,13 @@ class LeaderboardConfigAdmin(ModelAdmin):
         cache.clear()
         self.message_user(
             request, 
-            f"✅ Klasemen berhasil di-reset! Sistem XP sekarang dimulai dari 0 per hari ini ({today.strftime('%d %B %Y')}).", 
+            f"✅ Klasemen berhasil di-reset! Sistem XP kompetisi sekarang dimulai dari 0 per hari ini ({today.strftime('%d %B %Y')}).", 
             level=messages.SUCCESS
         )
-        return redirect(f'admin:leaderboard_leaderboardconfig_change', config.id)
+        return redirect('admin:leaderboard_leaderboardconfig_change', config.id)
 
     def quick_auto_semester_view(self, request):
-        config = LeaderboardConfig.objects.first()
-        if not config:
-            config = LeaderboardConfig.objects.create()
+        config = LeaderboardConfig.get_config()
         
         config.reset_mode = 'auto_semester'
         config.save()
@@ -106,10 +134,41 @@ class LeaderboardConfigAdmin(ModelAdmin):
         active_date = LeaderboardConfig.get_active_reset_date()
         self.message_user(
             request, 
-            f"✅ Sistem reset dikembalikan ke 'Otomatis Tiap Semester'. Tanggal aktif saat ini: {active_date.strftime('%d %B %Y')}.", 
+            f"✅ Sistem reset klasemen dikembalikan ke 'Otomatis Tiap Semester'. Tanggal aktif saat ini: {active_date.strftime('%d %B %Y')}.", 
             level=messages.SUCCESS
         )
-        return redirect(f'admin:leaderboard_leaderboardconfig_change', config.id)
+        return redirect('admin:leaderboard_leaderboardconfig_change', config.id)
+
+    def quick_reset_wallet_today_view(self, request):
+        config = LeaderboardConfig.get_config()
+
+        today = date.today()
+        config.wallet_reset_mode = 'manual'
+        config.wallet_manual_reset_date = today
+        config.save()
+
+        cache.clear()
+        self.message_user(
+            request,
+            f"✅ Saldo poin belanja berhasil di-reset! Periode dompet baru dimulai per hari ini ({today.strftime('%d %B %Y')}).",
+            level=messages.SUCCESS,
+        )
+        return redirect('admin:leaderboard_leaderboardconfig_change', config.id)
+
+    def quick_auto_yearly_wallet_view(self, request):
+        config = LeaderboardConfig.get_config()
+
+        config.wallet_reset_mode = 'auto_yearly'
+        config.save()
+
+        cache.clear()
+        active_wallet_date = LeaderboardConfig.get_active_wallet_reset_date()
+        self.message_user(
+            request,
+            f"✅ Sistem reset poin belanja dikembalikan ke 'Otomatis Tahunan'. Tanggal aktif saat ini: {active_wallet_date.strftime('%d %B %Y')}.",
+            level=messages.SUCCESS,
+        )
+        return redirect('admin:leaderboard_leaderboardconfig_change', config.id)
 
 @admin.register(LevelTier)
 class LevelTierAdmin(ModelAdmin):
@@ -364,37 +423,69 @@ class RedemptionClaimAdmin(ModelAdmin):
         ]
         return custom_urls + urls
 
+    def _parse_claim_pk(self, object_id):
+        try:
+            return self.model._meta.pk.to_python(object_id)
+        except (ValueError, TypeError, ValidationError):
+            return None
+
     def process_claim_view(self, request, object_id):
-        obj = self.get_object(request, object_id)
-        if obj and obj.status == 'pending':
+        pk = self._parse_claim_pk(object_id)
+        if pk is not None:
+            processed_code = None
             with transaction.atomic():
-                obj.status = 'claimed'
-                obj.claimed_at = timezone.now()
-                obj.save()
-                
-                # Potong poin permanen karena sudah disetujui
-                PointTransaction.objects.create(
-                    cardnumber=obj.member.member_id,
-                    amount=-obj.reward.points_cost,
-                    transaction_type='redeem',
-                    description=f"Admin Approved Redeem: {obj.reward.name}"
+                obj = RedemptionClaim.objects.select_for_update().filter(pk=pk).first()
+                if obj and obj.status == 'pending':
+                    obj.status = 'claimed'
+                    obj.claimed_at = timezone.now()
+                    obj.save(update_fields=['status', 'claimed_at'])
+                    processed_code = obj.code
+
+            if processed_code:
+                cache.clear()
+                self.message_user(
+                    request,
+                    f"Klaim {processed_code} berhasil ditandai selesai.",
+                    level=messages.SUCCESS,
                 )
-                
-            self.message_user(request, f"Klaim {obj.code} berhasil diselesaikan. Poin telah dipotong permanen.")
         return redirect('admin:leaderboard_redemptionclaim_changelist')
 
     def reject_claim_view(self, request, object_id):
-        obj = self.get_object(request, object_id)
-        if obj and obj.status == 'pending':
+        pk = self._parse_claim_pk(object_id)
+        if pk is not None:
+            rejected_code = None
             with transaction.atomic():
-                obj.status = 'rejected'
-                obj.save()
-                
-                # Kembalikan stok barang
-                obj.reward.stock = models.F('stock') + 1
-                obj.reward.save()
-                
-            self.message_user(request, f"Klaim {obj.code} berhasil ditolak. Stok dan poin mahasiswa telah dikembalikan.", level=messages.WARNING)
+                obj = (
+                    RedemptionClaim.objects.select_for_update()
+                    .select_related('member', 'reward')
+                    .filter(pk=pk)
+                    .first()
+                )
+                if obj and obj.status == 'pending':
+                    obj.status = 'rejected'
+                    obj.save(update_fields=['status'])
+
+                    # Kembalikan stok barang secara atomik
+                    Reward.objects.filter(pk=obj.reward_id).update(stock=F('stock') + 1)
+
+                    # Kembalikan saldo poin belanja sesuai nominal saat klaim dibuat
+                    refund_amount = obj.points_spent or obj.reward.points_cost
+                    if refund_amount > 0:
+                        PointTransaction.objects.create(
+                            cardnumber=obj.member.member_id.strip().upper(),
+                            amount=refund_amount,
+                            transaction_type='redeem',
+                            description=f"Refund Klaim Ditolak ({obj.code}): {obj.reward.name}",
+                        )
+                    rejected_code = obj.code
+
+            if rejected_code:
+                cache.clear()
+                self.message_user(
+                    request,
+                    f"Klaim {rejected_code} berhasil ditolak. Stok barang dan saldo poin mahasiswa telah dikembalikan.",
+                    level=messages.WARNING,
+                )
         return redirect('admin:leaderboard_redemptionclaim_changelist')
 
     @display(description='Aksi')
@@ -414,7 +505,7 @@ class RedemptionClaimAdmin(ModelAdmin):
             btn_process = format_html('<a href="{}" style="background-color: #1cbdb3; color: white; padding: 4px 12px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 12px; white-space: nowrap;">Tandai Selesai</a>', url_process)
             
             url_reject = reverse('admin:reject_redemption_claim', args=[obj.id])
-            btn_reject = format_html('<a href="{}" style="background-color: #ef4444; color: white; padding: 4px 12px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 12px; white-space: nowrap;" onclick="return confirm(\'Tolak klaim ini? Stok barang akan dikembalikan ke sistem.\');">Tolak</a>', url_reject)
+            btn_reject = format_html('<a href="{}" style="background-color: #ef4444; color: white; padding: 4px 12px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 12px; white-space: nowrap;" onclick="return confirm(\'Tolak klaim ini? Stok barang dan poin mahasiswa akan dikembalikan ke sistem.\');">Tolak</a>', url_reject)
             
             return format_html('<div style="display: flex; gap: 8px; align-items: center;">{} {} {}</div>', btn_detail, btn_process, btn_reject)
             
@@ -435,8 +526,9 @@ class RedemptionClaimAdmin(ModelAdmin):
 
     @admin.action(description="Mark selected claims as Claimed / Sudah Diambil")
     def mark_as_claimed(self, request, queryset):
-        updated = queryset.update(status='claimed', claimed_at=timezone.now())
-        self.message_user(request, f"{updated} kupon berhasil ditandai sebagai sudah diambil.")
+        updated = queryset.filter(status='pending').update(status='claimed', claimed_at=timezone.now())
+        cache.clear()
+        self.message_user(request, f"{updated} kupon pending berhasil ditandai sebagai sudah diambil.")
 
 
 @admin.register(Seminar)

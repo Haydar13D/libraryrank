@@ -253,8 +253,8 @@ UNFOLD = {
     'DASHBOARD_CALLBACK': 'leaderboard.dashboard.dashboard_callback',
     'SITE_SYMBOL': 'local_library',
     'SITE_FAVICONS': [
-        {'rel': 'icon', 'sizes': '32x32', 'type': 'image/png', 'href': UNFOLD_LOGO_LIGHT},
-        {'rel': 'apple-touch-icon', 'sizes': '180x180', 'type': 'image/png', 'href': UNFOLD_LOGO_LIGHT},
+        {'rel': 'icon', 'sizes': '32x32', 'type': 'image/png', 'href': UNFOLD_LOGO_DARK},
+        {'rel': 'apple-touch-icon', 'sizes': '180x180', 'type': 'image/png', 'href': UNFOLD_LOGO_DARK},
     ],
     'SITE_ICON': {'light': UNFOLD_LOGO_LIGHT, 'dark': UNFOLD_LOGO_DARK},
     'SITE_LOGO': {'light': UNFOLD_LOGO_LIGHT, 'dark': UNFOLD_LOGO_DARK},

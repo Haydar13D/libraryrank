@@ -2,7 +2,7 @@
 
 import { ICONS, ROLE_COLORS, getBadgeIconHtml } from '@app/icons';
 import { nextModalRequestId, openModal } from '@app/modal';
-import { openRedeemModal } from '@app/redeem';
+import { bindCatalogRedeemButtons, renderRewardsCatalogGrid } from '@app/redeem';
 import { escapeHtml, formatIndoDateShort, renderAvatarImg } from '@app/utils';
 
 export function renderMemberModal(data, role) {
@@ -10,7 +10,7 @@ export function renderMemberModal(data, role) {
   const { text } = ROLE_COLORS[role] || ROLE_COLORS.student;
   const badges = data.badges || [];
   const rewards = data.rewards || [];
-  const userXP = data.available_p !== undefined ? data.available_p : (data.total_p || 0);
+  const userXP = Number(data.available_p !== undefined ? data.available_p : (data.total_p || 0));
   const totalXP = data.total_p !== undefined ? data.total_p : (data.visits_total || 0);
 
   const safeName = escapeHtml(data.name || '');
@@ -23,59 +23,7 @@ export function renderMemberModal(data, role) {
 
   const lvl = data.level || { name: 'Visitor', progress_perc: 0, current_xp: 0, max_xp: 100, color: '#95a5a6' };
 
-  const rewardsHtml = rewards.length ? `
-    <div class="modal-rewards" style="margin-top:28px; text-align:left; border-top:1px solid var(--border); padding-top:22px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
-        <h4 style="margin:0; font-size:0.85rem; color:var(--text); font-weight:700; text-transform:uppercase; letter-spacing:0.04em; display:flex; align-items:center; gap:6px;">
-          ${ICONS.gift(18, 'var(--gold)')} Tukar Poin Merchandise
-        </h4>
-        <span style="font-size:0.75rem; color:var(--gold); font-weight:700; background:var(--gold-bg); padding:3px 8px; border-radius:4px; border:1px solid rgba(245,158,11,0.3);">
-          ${userXP.toLocaleString()} XP Tersedia
-        </span>
-      </div>
-
-      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px;">
-        ${rewards.map((r) => {
-          const rewardNameSafe = escapeHtml(r.name || '');
-          const rewardImgSafe = escapeHtml(r.image_url || '');
-          const rewardCost = Number(r.points_cost) || 0;
-          const rewardStock = Number(r.stock) || 0;
-          let btnText = 'Tukar Sekarang';
-          let btnStyle = 'background:var(--primary); color:#fff; cursor:pointer;';
-          let disabled = '';
-
-          if (rewardStock <= 0) {
-            btnText = 'Stok Habis';
-            btnStyle = 'background:var(--surface2); color:var(--muted); cursor:not-allowed; border:1px solid var(--border);';
-            disabled = 'disabled';
-          } else if (userXP < rewardCost) {
-            btnText = `Kurang ${rewardCost - userXP} XP`;
-            btnStyle = 'background:var(--surface2); color:var(--muted); cursor:not-allowed; border:1px solid var(--border);';
-            disabled = 'disabled';
-          }
-
-          return `
-            <div style="background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; justify-content:space-between;">
-              <div>
-                <div style="width:100%; height:90px; background:var(--surface); border-radius:6px; display:flex; align-items:center; justify-content:center; margin-bottom:10px; overflow:hidden;">
-                  <img src="${rewardImgSafe}" alt="${rewardNameSafe}" style="max-width:85%; max-height:85%; object-fit:contain;" onerror="this.src='https://placehold.co/120x80/1e2230/949cae?text=${encodeURIComponent(r.name || '').replace(/'/g, '%27')}';">
-                </div>
-                <div style="font-weight:700; font-size:0.85rem; color:var(--text); margin-bottom:4px; line-height:1.3;">${rewardNameSafe}</div>
-                <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; margin-bottom:10px;">
-                  <span style="color:var(--gold); font-weight:800; font-variant-numeric:tabular-nums;">${rewardCost} XP</span>
-                  <span style="color:var(--muted);">Stok: ${rewardStock}</span>
-                </div>
-              </div>
-              <button type="button" ${disabled} class="btn-modal-redeem" data-reward-id="${Number(r.id)}" data-reward-name="${rewardNameSafe}" data-reward-cost="${rewardCost}" data-reward-stock="${rewardStock}"
-                style="width:100%; padding:8px 10px; border-radius:6px; border:none; font-family:inherit; font-size:0.78rem; font-weight:700; transition:opacity 0.15s; ${btnStyle}">
-                ${btnText}
-              </button>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    </div>
-  ` : '';
+  const rewardsHtml = rewards.length ? renderRewardsCatalogGrid(rewards, userXP) : '';
 
   openModal(`
     <div id="captureCard" style="padding:4px 0 10px; text-align:center;">
@@ -140,16 +88,8 @@ export function renderMemberModal(data, role) {
     </div>
   `);
 
-  document.querySelectorAll('#modalBody .btn-modal-redeem').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      openRedeemModal(
-        Number(btn.dataset.rewardId),
-        btn.dataset.rewardName || '',
-        Number(btn.dataset.rewardCost) || 0,
-        Number(btn.dataset.rewardStock) || 0,
-      );
-    });
-  });
+  const modalBody = document.getElementById('modalBody');
+  if (modalBody) bindCatalogRedeemButtons(modalBody);
 }
 
 export async function fetchMemberDetail(memberId, role, { dateFrom = '', dateTo = '' } = {}) {

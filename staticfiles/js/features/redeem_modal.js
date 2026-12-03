@@ -220,3 +220,146 @@ export async function openRedeemModal(rewardId, rewardName, rewardCost, rewardSt
     }
   }
 }
+
+export function renderRewardsCatalogGrid(rewards, userXP, { wrapperStyle = 'margin-top:28px; text-align:left; border-top:1px solid var(--border); padding-top:22px;', titleText = 'Tukar Poin Merchandise' } = {}) {
+  if (!rewards || !rewards.length) {
+    return `
+      <div style="padding:24px 12px; text-align:center; color:var(--muted); font-size:0.86rem;">
+        Belum ada merchandise yang tersedia untuk penukaran saat ini.
+      </div>
+    `;
+  }
+
+  const hasXp = typeof userXP === 'number' && !Number.isNaN(userXP);
+  return `
+    <div class="modal-rewards" style="${wrapperStyle}">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+        <h4 style="margin:0; font-size:0.85rem; color:var(--text); font-weight:700; text-transform:uppercase; letter-spacing:0.04em; display:flex; align-items:center; gap:6px;">
+          ${ICONS.gift(18, 'var(--gold)')} ${escapeHtml(titleText)}
+        </h4>
+        ${hasXp ? `
+          <span style="font-size:0.75rem; color:var(--gold); font-weight:700; background:var(--gold-bg); padding:3px 8px; border-radius:4px; border:1px solid rgba(245,158,11,0.3);">
+            ${userXP.toLocaleString()} XP Tersedia
+          </span>
+        ` : ''}
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px;">
+        ${rewards.map((r) => {
+          const rewardNameSafe = escapeHtml(r.name || '');
+          const rewardImgSafe = escapeHtml(r.image_url || '');
+          const rewardCost = Number(r.points_cost) || 0;
+          const rewardStock = Number(r.stock) || 0;
+          let btnText = 'Tukar Sekarang';
+          let btnStyle = 'background:var(--primary); color:#fff; cursor:pointer;';
+          let disabled = '';
+
+          if (rewardStock <= 0) {
+            btnText = 'Stok Habis';
+            btnStyle = 'background:var(--surface2); color:var(--muted); cursor:not-allowed; border:1px solid var(--border);';
+            disabled = 'disabled';
+          } else if (hasXp && userXP < rewardCost) {
+            btnText = `Kurang ${rewardCost - userXP} XP`;
+            btnStyle = 'background:var(--surface2); color:var(--muted); cursor:not-allowed; border:1px solid var(--border);';
+            disabled = 'disabled';
+          }
+
+          return `
+            <div style="background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; justify-content:space-between;">
+              <div>
+                <div style="width:100%; height:90px; background:var(--surface); border-radius:6px; display:flex; align-items:center; justify-content:center; margin-bottom:10px; overflow:hidden;">
+                  <img src="${rewardImgSafe}" alt="${rewardNameSafe}" style="max-width:85%; max-height:85%; object-fit:contain;" onerror="this.src='https://placehold.co/120x80/1e2230/949cae?text=${encodeURIComponent(r.name || '').replace(/'/g, '%27')}';">
+                </div>
+                <div style="font-weight:700; font-size:0.85rem; color:var(--text); margin-bottom:4px; line-height:1.3;">${rewardNameSafe}</div>
+                <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; margin-bottom:10px;">
+                  <span style="color:var(--gold); font-weight:800; font-variant-numeric:tabular-nums;">${rewardCost} XP</span>
+                  <span style="color:var(--muted);">Stok: ${rewardStock}</span>
+                </div>
+              </div>
+              <button type="button" ${disabled} class="btn-modal-redeem" data-reward-id="${Number(r.id)}" data-reward-name="${rewardNameSafe}" data-reward-cost="${rewardCost}" data-reward-stock="${rewardStock}"
+                style="width:100%; padding:8px 10px; border-radius:6px; border:none; font-family:inherit; font-size:0.78rem; font-weight:700; transition:opacity 0.15s; ${btnStyle}">
+                ${btnText}
+              </button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+export function bindCatalogRedeemButtons(container = document) {
+  container.querySelectorAll('.btn-modal-redeem').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openRedeemModal(
+        Number(btn.dataset.rewardId),
+        btn.dataset.rewardName || '',
+        Number(btn.dataset.rewardCost) || 0,
+        Number(btn.dataset.rewardStock) || 0,
+      );
+    });
+  });
+}
+
+function getDomRewardsFallback() {
+  return [...document.querySelectorAll('#merchCarouselTrack .merch-slide[data-id]')].map((el) => ({
+    id: Number(el.dataset.id),
+    name: el.dataset.name || '',
+    points_cost: Number(el.dataset.cost) || 0,
+    stock: Number(el.dataset.stock) || 0,
+    image_url: el.querySelector('img')?.getAttribute('src') || '',
+  }));
+}
+
+export async function openMerchCatalogModal() {
+  const requestId = nextModalRequestId();
+  const auth = getAuthUser();
+  const cachedWallet = window.__librankWallet;
+
+  const renderCatalogContent = (rewards, userXP) => {
+    openModal(`
+      <div style="text-align:left;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; padding-right:32px;">
+          <h2 style="display:flex; align-items:center; gap:10px; margin:0; font-size:1.25rem; color:var(--text); font-weight:800;">
+            ${ICONS.gift(22, 'var(--gold)')}
+            Katalog Penukaran Merchandise
+          </h2>
+        </div>
+        ${renderRewardsCatalogGrid(rewards, userXP, {
+          wrapperStyle: 'text-align:left; border-top:1px solid var(--border); padding-top:16px;',
+          titleText: 'Pilih Merchandise',
+        })}
+      </div>
+    `);
+    const body = document.getElementById('modalBody');
+    if (body) bindCatalogRedeemButtons(body);
+  };
+
+  if (cachedWallet?.rewards?.length) {
+    renderCatalogContent(cachedWallet.rewards, cachedWallet.spendableXP);
+    return;
+  }
+
+  if (auth.isAuthenticated && auth.memberId) {
+    openModal(`
+      <div style="padding:28px 12px; text-align:center; color:var(--muted); font-size:0.88rem;">
+        <div style="display:inline-flex; align-items:center; gap:8px;">${ICONS.spinner(18, 'var(--primary)')} Memuat katalog &amp; saldo belanja...</div>
+      </div>
+    `);
+    try {
+      const res = await fetch(`/api/member/${encodeURIComponent(auth.memberId)}/`);
+      if (requestId !== getActiveModalRequestId()) return;
+      if (res.ok) {
+        const data = await res.json();
+        if (requestId !== getActiveModalRequestId()) return;
+        const userXP = data.available_p !== undefined ? Number(data.available_p) : Number(data.total_p || 0);
+        renderCatalogContent(data.rewards || getDomRewardsFallback(), userXP);
+        return;
+      }
+    } catch {
+      if (requestId !== getActiveModalRequestId()) return;
+    }
+  }
+
+  renderCatalogContent(getDomRewardsFallback(), null);
+}

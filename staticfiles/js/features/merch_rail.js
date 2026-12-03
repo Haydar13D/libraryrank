@@ -1,5 +1,6 @@
 /* Left-rail Quick Merch items (filtered by spendable XP when logged in) & Carousel controls */
 
+import { openMerchCatalogModal } from '@app/redeem';
 import { escapeHtml } from '@app/utils';
 
 function renderQuickMerchForWallet(listEl, spendableXP, rewards) {
@@ -49,6 +50,13 @@ export function initMerchRail({ onSelectReward }) {
 
   quickList?.addEventListener('click', handleItemClick);
   document.getElementById('merchCarouselTrack')?.addEventListener('click', handleItemClick);
+
+  const openCatalog = (e) => {
+    e.preventDefault();
+    openMerchCatalogModal();
+  };
+  document.getElementById('btnWalletRedeem')?.addEventListener('click', openCatalog);
+  document.querySelector('.arena-merch-all')?.addEventListener('click', openCatalog);
 
   window.addEventListener('librank:walletloaded', (e) => {
     const { spendableXP = 0, rewards = [] } = e.detail || {};

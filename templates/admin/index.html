@@ -1,0 +1,170 @@
+{% extends 'admin/base.html' %}
+
+{% load i18n ui_tags %}
+
+{% block title %}Dashboard | {{ site_title|default:_('UMSLibrary Admin') }}{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="adm-dashboard">
+
+    <!-- UMS NAVY FOCAL HERO BANNER -->
+    <section class="adm-hero">
+        <div class="adm-hero-left">
+            <span class="adm-hero-eyebrow">UPT PERPUSTAKAAN UMS · PUSAT KENDALI ADMIN</span>
+            <h1 class="adm-hero-title">
+                Selamat Datang, {{ request.user.get_full_name|default:request.user.username }}
+            </h1>
+            <p class="adm-hero-sub">
+                Kelola antrean klaim merchandise, presensi seminar XP, dan siklus reset klasemen dari satu layar terpadu.
+            </p>
+            <div class="adm-hero-cycles">
+                <span class="adm-cycle-pill">
+                    <span class="adm-cycle-dot adm-cycle-dot--indigo"></span>
+                    Klasemen Sejak: <strong>{{ adm_active_reset_date|date:"d M Y" }}</strong>
+                </span>
+                <span class="adm-cycle-pill">
+                    <span class="adm-cycle-dot adm-cycle-dot--gold"></span>
+                    Saldo Belanja Sejak: <strong>{{ adm_active_wallet_reset_date|date:"d M Y" }}</strong>
+                </span>
+            </div>
+        </div>
+
+        <div class="adm-hero-actions">
+            <a href="{{ adm_links.claims_pending }}" class="adm-hero-btn adm-hero-btn--primary">
+                {% ui_icon 'gift' 16 2 %}
+                Verifikasi Klaim{% if adm_pending_claims %} ({{ adm_pending_claims }}){% endif %}
+            </a>
+            <a href="{{ adm_links.config }}" class="adm-hero-btn adm-hero-btn--ghost">
+                {% ui_icon 'sliders' 16 2 %}
+                Siklus Reset
+            </a>
+            <a href="/" target="_blank" rel="noopener" class="adm-hero-btn adm-hero-btn--ghost">
+                {% ui_icon 'external_link' 16 2 %}
+                Portal Publik
+            </a>
+        </div>
+    </section>
+
+    <!-- 4 KPI STAT CARDS -->
+    <section class="adm-kpi-grid">
+        {% include "admin/components/kpi_card.html" with href=adm_links.claims_pending label="KLAIM MENUNGGU" icon_name="clock" icon_variant="amber" value=adm_pending_claims highlight_amber=adm_pending_claims note_count=adm_approved_claims note_label="kupon sudah diambil" %}
+
+        {% include "admin/components/kpi_card.html" with href=adm_links.registrations label="PESERTA TERDAFTAR" icon_name="user_check" icon_variant="navy" value=adm_pending_registrations note_count=adm_total_seminars note_label="agenda seminar tercatat" %}
+
+        {% if adm_low_stock_rewards > 0 %}
+            {% include "admin/components/kpi_card.html" with href=adm_links.rewards label="MERCHANDISE AKTIF" icon_name="gift" icon_variant="emerald" value=adm_active_rewards note_count=adm_low_stock_rewards note_label="item stok menipis (<= 5)" %}
+        {% else %}
+            {% include "admin/components/kpi_card.html" with href=adm_links.rewards label="MERCHANDISE AKTIF" icon_name="gift" icon_variant="emerald" value=adm_active_rewards note_count=None note_label="Semua stok dalam kondisi aman" %}
+        {% endif %}
+
+        {% include "admin/components/kpi_card.html" with href=adm_links.members label="ANGGOTA TERCATAT" icon_name="users" icon_variant="slate" value=adm_total_members note_count=None note_label="Terhubung SSO & data Koha" %}
+    </section>
+
+    <!-- 2-COLUMN OPERATIONAL WORKSPACE -->
+    <section class="adm-workspace">
+        <div class="adm-workspace-main">
+            <div class="adm-card">
+                <div class="adm-card-head">
+                    <div>
+                        <h2 class="adm-card-title">Antrean Klaim Merchandise Terbaru</h2>
+                        <p class="adm-card-sub">Verifikasi kode kupon pemustaka saat pengambilan hadiah di perpustakaan.</p>
+                    </div>
+                    <a href="{{ adm_links.claims_all }}" class="adm-card-link">Semua Klaim &rarr;</a>
+                </div>
+
+                {% if adm_recent_claims %}
+                <div class="adm-list">
+                    {% for claim in adm_recent_claims %}
+                    <a href="{% url 'admin:leaderboard_redemptionclaim_change' claim.pk %}" class="adm-list-row">
+                        <div class="adm-list-primary">
+                            <span class="adm-code-chip">{{ claim.code }}</span>
+                            <div class="adm-list-meta">
+                                <strong>{{ claim.member.name }}</strong>
+                                <span>{{ claim.reward.name }} &middot; {{ claim.points_spent }} XP</span>
+                            </div>
+                        </div>
+                        <span class="adm-status adm-status--{{ claim.status }}">
+                            {{ claim.get_status_display }}
+                        </span>
+                    </a>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="adm-empty">Belum ada klaim penukaran merchandise.</div>
+                {% endif %}
+            </div>
+
+            <div class="adm-card">
+                <div class="adm-card-head">
+                    <div>
+                        <h2 class="adm-card-title">Agenda Seminar &amp; Workshop</h2>
+                        <p class="adm-card-sub">Pantau jadwal, kode presensi, dan konfigurasi e-sertifikat kegiatan.</p>
+                    </div>
+                    <a href="{{ adm_links.seminars }}" class="adm-card-link">Kelola Semua &rarr;</a>
+                </div>
+
+                {% if adm_recent_seminars %}
+                <div class="adm-list">
+                    {% for sem in adm_recent_seminars %}
+                    <a href="{% url 'admin:leaderboard_seminar_change' sem.pk %}" class="adm-list-row">
+                        <div class="adm-list-primary">
+                            <div class="adm-list-meta">
+                                <strong>{{ sem.title }}</strong>
+                                <span>{{ sem.date|date:"d M Y, H:i" }} &middot; {{ sem.get_event_mode_display }}</span>
+                            </div>
+                        </div>
+                        <span class="adm-xp-pill">+{{ sem.points_attend }} XP</span>
+                    </a>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="adm-empty">Belum ada agenda seminar yang dibuat.</div>
+                {% endif %}
+            </div>
+        </div>
+
+        <aside class="adm-workspace-rail">
+            <div class="adm-card">
+                <div class="adm-card-head">
+                    <h2 class="adm-card-title">Pintasan Cepat</h2>
+                </div>
+                <div class="adm-shortcut-grid">
+                    <a href="{{ adm_links.claims_pending }}" class="adm-shortcut">
+                        {% ui_icon 'check_circle' 17 2 %}
+                        <span>Verifikasi Klaim</span>
+                    </a>
+                    <a href="{{ adm_links.seminar_add }}" class="adm-shortcut">
+                        {% ui_icon 'plus_circle' 17 2 %}
+                        <span>Buat Seminar</span>
+                    </a>
+                    <a href="{{ adm_links.reward_add }}" class="adm-shortcut">
+                        {% ui_icon 'gift' 17 2 %}
+                        <span>Tambah Merch</span>
+                    </a>
+                    <a href="{{ adm_links.config }}" class="adm-shortcut">
+                        {% ui_icon 'rotate_ccw' 17 2 %}
+                        <span>Reset Siklus</span>
+                    </a>
+                    <a href="{{ adm_links.transactions }}" class="adm-shortcut">
+                        {% ui_icon 'file_text' 17 2 %}
+                        <span>Riwayat Poin</span>
+                    </a>
+                    <a href="{{ adm_links.logs }}" class="adm-shortcut">
+                        {% ui_icon 'alert_triangle' 17 2 %}
+                        <span>Log Sistem</span>
+                    </a>
+                </div>
+            </div>
+
+            <div class="adm-card adm-history-wrap">
+                {% include "unfold/helpers/history.html" %}
+            </div>
+        </aside>
+    </section>
+
+</div>
+{% endblock %}

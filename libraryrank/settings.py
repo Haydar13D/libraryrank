@@ -242,36 +242,58 @@ AUTH_PASSWORD_VALIDATORS = [
 from django.templatetags.static import static
 from django.urls import reverse_lazy
 
-UNFOLD_LOGO = lambda request: static('img/logo4.png')
+UNFOLD_LOGO_LIGHT = lambda request: static('img/ums-lib-light.png')
+UNFOLD_LOGO_DARK = lambda request: static('img/logo4.png')
 
 UNFOLD = {
-    'SITE_TITLE': 'LibraryRank Admin',
-    'SITE_HEADER': 'LibraryRank Admin',
-    'SITE_SYMBOL': 'speed', # Material icon
+    'SITE_TITLE': 'UMSLibrary Admin',
+    'SITE_HEADER': 'UMSLibrary Admin',
+    'SITE_SUBHEADER': 'UPT Perpustakaan UMS',
+    'SITE_URL': '/',
+    'DASHBOARD_CALLBACK': 'leaderboard.dashboard.dashboard_callback',
+    'SITE_SYMBOL': 'local_library',
     'SITE_FAVICONS': [
-        {'rel': 'icon', 'sizes': '32x32', 'type': 'image/png', 'href': UNFOLD_LOGO},
-        {'rel': 'apple-touch-icon', 'sizes': '180x180', 'type': 'image/png', 'href': UNFOLD_LOGO},
+        {'rel': 'icon', 'sizes': '32x32', 'type': 'image/png', 'href': UNFOLD_LOGO_LIGHT},
+        {'rel': 'apple-touch-icon', 'sizes': '180x180', 'type': 'image/png', 'href': UNFOLD_LOGO_LIGHT},
     ],
-    'SITE_ICON': {'light': UNFOLD_LOGO, 'dark': UNFOLD_LOGO},
-    'SITE_LOGO': {'light': UNFOLD_LOGO, 'dark': UNFOLD_LOGO},
+    'SITE_ICON': {'light': UNFOLD_LOGO_LIGHT, 'dark': UNFOLD_LOGO_DARK},
+    'SITE_LOGO': {'light': UNFOLD_LOGO_LIGHT, 'dark': UNFOLD_LOGO_DARK},
     'COLORS': {
+        'base': {
+            '50': '#f7f7f4',   # Editorial Ivory
+            '100': '#f3f4f6',
+            '200': '#e5e7eb',
+            '300': '#d1d5db',
+            '400': '#94a3b8',
+            '500': '#64748b',
+            '600': '#475569',
+            '700': '#23283b',
+            '800': '#151824',
+            '900': '#11131c',  # Dark Matte Surface
+            '950': '#090a0f',  # Dark Matte Canvas
+        },
         'primary': {
-            '50': '#ebf8f8',
-            '100': '#ceedec',
-            '200': '#a2dbd8',
-            '300': '#6bc4bf',
-            '400': '#3bb0a7',
-            '500': '#1cbdb3', # LibraryRank Green Original
-            '600': '#159890',
-            '700': '#117b74',
-            '800': '#0d5e59',
-            '900': '#094340',
-            '950': '#052927',
+            '50': '#eef2ff',
+            '100': '#e0e7ff',
+            '200': '#c7d2fe',
+            '300': '#a5b4fc',
+            '400': '#818cf8',
+            '500': '#4338ca',  # Dark Mode Primary
+            '600': '#2f3185',  # UMS Navy Primary
+            '700': '#23256b',
+            '800': '#1c1e57',
+            '900': '#161845',
+            '950': '#0f102e',
         },
     },
+    "STYLES": [
+        lambda request: static("css/tokens.css"),
+        lambda request: static("css/admin/theme.css"),
+        lambda request: static("css/admin/modal.css"),
+    ],
     "SCRIPTS": [
-        lambda request: static("js/admin_realtime_badges.js"),
-        lambda request: static("js/admin_modal.js"),
+        lambda request: static("js/admin/realtime_badges.js"),
+        lambda request: static("js/admin/modal.js"),
     ],
     "SIDEBAR": {
         "show_search": True,
@@ -308,7 +330,7 @@ UNFOLD = {
                         "link": reverse_lazy("admin:leaderboard_pointpolicy_changelist"),
                     },
                     {
-                        "title": "Pengaturan Sistem & Klasemen",
+                        "title": "Setting Sistem & Klasemen",
                         "icon": "tune",
                         "link": reverse_lazy("admin:leaderboard_leaderboardconfig_changelist"),
                     },
@@ -324,13 +346,13 @@ UNFOLD = {
                         "link": reverse_lazy("admin:leaderboard_seminar_changelist"),
                     },
                     {
-                        "title": "Daftar Peserta & E-Sertifikat",
+                        "title": "Daftar Peserta & Sertifikat",
                         "icon": "how_to_reg",
                         "link": reverse_lazy("admin:leaderboard_seminarregistration_changelist"),
                         "badge": "leaderboard.badges.get_pending_registrations",
                     },
                     {
-                        "title": "Presensi & Peserta Susulan (NIM/CSV)",
+                        "title": "Daftar & Presensi Peserta",
                         "icon": "upload_file",
                         "link": reverse_lazy("admin:leaderboard_seminarupload_changelist"),
                     },

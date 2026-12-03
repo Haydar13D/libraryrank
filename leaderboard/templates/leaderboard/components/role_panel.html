@@ -1,0 +1,35 @@
+{% load ui_tags %}
+<!-- Reusable Role Leaderboard Panel (Mahasiswa / Dosen / Tendik) -->
+<div id="panel-{{ panel_id }}" class="panel">
+  <div class="section-card">
+    <div class="section-header section-header--center">
+      <div class="section-title section-title--center">
+        {% ui_icon icon_name 18 2 %}
+        {{ heading }}
+      </div>
+    </div>
+    <div id="podium-{{ role_prefix }}-xp" class="podium-wrap"></div>
+    <div class="leaderboard-list-header">
+      <div>Rank</div>
+      <div>{{ col_name_label }}</div>
+      <div>{{ col_dept_label }}</div>
+      <div class="lb-col-score-head">Total XP</div>
+    </div>
+    <div class="leaderboard-list" id="list-{{ role_prefix }}-xp"></div>
+  </div>
+
+  <div class="sub-rank-grid">
+    <div class="section-card">
+      <div class="section-title section-title--mb">{{ visitors_title }}</div>
+      <div class="leaderboard-list" id="list-{{ role_prefix }}-visitors"></div>
+    </div>
+    <div class="section-card">
+      <div class="section-title section-title--mb">{{ borrowers_title }}</div>
+      <div class="leaderboard-list" id="list-{{ role_prefix }}-borrowers"></div>
+    </div>
+    <div class="section-card">
+      <div class="section-title section-title--mb">{{ seminar_title }}</div>
+      <div class="leaderboard-list" id="list-{{ role_prefix }}-seminar"></div>
+    </div>
+  </div>
+</div>

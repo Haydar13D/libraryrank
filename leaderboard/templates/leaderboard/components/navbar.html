@@ -1,0 +1,85 @@
+{% load static ui_tags %}
+<header class="ums-header">
+  <div class="ums-header-inner">
+    <div class="header-left">
+      <a href="/" class="logo-lockup" title="UMSLibrary Leaderboard">
+        <img src="{% static 'img/ums-lib-light.png' %}" alt="UMS Library Logo" class="ums-logo-img logo-light">
+        <img src="{% static 'img/logo4.png' %}" alt="UMS Library Logo" class="ums-logo-img logo-dark">
+        <span class="brand-wordmark">UMSLibrary Leaderboard</span>
+      </a>
+    </div>
+
+    <nav class="header-nav" aria-label="Navigasi Utama">
+      <div class="nav-item">
+        <a href="/" class="nav-link {% if request.path == '/' %}active{% endif %}">Leaderboard</a>
+      </div>
+      <div class="nav-item">
+        <a href="/seminar/" class="nav-link {% if request.path == '/seminar/' %}active{% endif %}">Seminar</a>
+      </div>
+      <div class="nav-item">
+        <a href="#" class="nav-link" id="btnPanduan">Panduan</a>
+      </div>
+    </nav>
+
+    <div class="header-right">
+      {% if auth_member_data.isAuthenticated %}
+      <div class="auth-dropdown" id="authDropdown">
+        <button type="button" class="auth-dropdown-trigger" id="authDropdownTrigger" aria-expanded="false"
+          aria-haspopup="true"
+          title="{{ auth_member_data.name }}{% if auth_member_data.memberId %} ({{ auth_member_data.memberId }}){% endif %}">
+          <span class="auth-dropdown-avatar" aria-hidden="true">
+            {% ui_icon 'user' 15 2 %}
+          </span>
+          <span class="auth-user-name">{{ auth_member_data.name }}</span>
+          {% ui_icon 'chevron_down' 14 '2.2' 'currentColor' 'auth-dropdown-caret' %}
+        </button>
+
+        <div class="auth-dropdown-menu" id="authDropdownMenu" role="menu">
+          <div class="auth-dropdown-header">
+            <div class="auth-dropdown-fullname">{{ auth_member_data.name }}</div>
+            {% if auth_member_data.memberId %}
+            <span class="auth-user-id">{{ auth_member_data.memberId }}</span>
+            {% endif %}
+          </div>
+          <div class="auth-dropdown-divider"></div>
+          {% if auth_member_data.memberId %}
+          <button type="button" id="btnMyProfile" class="auth-dropdown-item" role="menuitem">
+            {% ui_icon 'user' 15 2 %}
+            Profil &amp; Saldo Saya
+          </button>
+          {% endif %}
+          <button type="button" id="btnMyClaims" class="auth-dropdown-item" role="menuitem">
+            {% ui_icon 'gift' 15 2 %}
+            Kupon Saya
+          </button>
+          {% if auth_member_data.isLibrarian %}
+          <a href="/admin/" class="auth-dropdown-item" role="menuitem">
+            {% ui_icon 'settings' 15 2 %}
+            Panel Admin
+          </a>
+          {% endif %}
+          <div class="auth-dropdown-divider"></div>
+          <form method="post" action="{{ auth_member_data.logoutUrl|default:'/accounts/logout/?next=/' }}"
+            class="auth-dropdown-form">
+            {% csrf_token %}
+            <button type="submit" class="auth-dropdown-item auth-dropdown-logout" role="menuitem"
+              title="Keluar dari akun SSO">
+              {% ui_icon 'logout' 15 2 %}
+              Keluar
+            </button>
+          </form>
+        </div>
+      </div>
+      {% else %}
+      <a href="{{ auth_member_data.loginUrl }}" class="btn-admin header-sso-login">
+        Masuk SSO UMS
+      </a>
+      {% endif %}
+      <button id="themeToggle" class="header-btn header-btn-icon" title="Ganti Mode Terang / Gelap" aria-label="Ganti Tema">
+        <span id="themeIconContainer" class="theme-icon-wrap">
+          {% ui_icon 'sun' 17 2 %}
+        </span>
+      </button>
+    </div>
+  </div>
+</header>

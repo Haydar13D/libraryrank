@@ -1,0 +1,81 @@
+{% load ui_tags %}
+<!-- REGISTRATION MODAL -->
+<div class="modal-overlay" id="seminarRegOverlay">
+  <div class="sem-modal-box">
+    <button type="button" id="btnCloseRegModal" class="sem-modal-close" aria-label="Tutup">
+      {% ui_icon 'close' 16 2 %}
+    </button>
+
+    <div class="sem-modal-head">
+      <div class="sem-modal-badge">
+        {% ui_icon 'edit' 14 '2.5' %}
+      </div>
+      <h3 class="sem-modal-title">Formulir Pendaftaran Acara</h3>
+    </div>
+
+    <p id="regModalSeminarTitle" class="sem-modal-desc"></p>
+
+    <form id="seminarRegForm" class="sem-modal-form">
+      <input type="hidden" id="regSeminarId">
+
+      <div>
+        <label class="sem-form-label">NIM / UNIID</label>
+        <input type="text" id="regNim" required placeholder="Contoh: L200230051" class="sem-form-input" autocomplete="off">
+      </div>
+
+      <div>
+        <label class="sem-form-label">Email Terdaftar (Koha / UMS)</label>
+        <input type="email" id="regEmail" required placeholder="nama@student.ums.ac.id" class="sem-form-input" autocomplete="off">
+        <span class="sem-modal-hint">
+          Email resmi terdaftar di database perpustakaan otomatis dicocokkan untuk verifikasi pendaftaran &amp;
+          pengiriman file e-sertifikat PDF.
+        </span>
+      </div>
+
+      <button type="submit" class="sem-btn-primary sem-modal-submit">
+        Konfirmasi &amp; Daftar Sekarang (+2 XP)
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- QUICK CLAIM MODAL (DIRECT FROM CARD) -->
+<div class="modal-overlay" id="seminarClaimOverlay">
+  <div class="sem-modal-box sem-modal-box--sm">
+    <button type="button" id="btnCloseClaimModal" class="sem-modal-close" aria-label="Tutup">
+      {% ui_icon 'close' 16 2 %}
+    </button>
+
+    <div class="sem-modal-head">
+      <div class="sem-modal-badge sem-modal-badge--green">
+        {% ui_icon 'check' 14 '2.5' %}
+      </div>
+      <h3 class="sem-modal-title">Klaim Kehadiran &amp; E-Sertifikat</h3>
+    </div>
+
+    <p id="claimModalSeminarTitle" class="sem-modal-desc"></p>
+
+    <form id="quickClaimForm" class="sem-modal-form">
+      <input type="hidden" id="quickClaimSeminarId">
+
+      <div>
+        <label class="sem-form-label">NIM / UNIID</label>
+        <input type="text" id="quickClaimNim" required placeholder="Contoh: L200230051" class="sem-form-input" autocomplete="off">
+      </div>
+
+      <div>
+        <label class="sem-form-label">Kode Kehadiran (Diberikan Saat Acara)</label>
+        <input type="text" id="quickClaimCode" required placeholder="KODE-XXXX" maxlength="25"
+          class="sem-form-input sem-code-input" autocomplete="off">
+        <span class="sem-modal-hint">
+          Masukkan kode presensi yang diumumkan oleh panitia di akhir sesi acara.
+        </span>
+      </div>
+
+      <button type="submit" id="btnSubmitQuickClaim" class="sem-btn-primary sem-modal-submit">
+        {% ui_icon 'check' 16 '2.5' %}
+        <span id="quickClaimBtnText">Klaim Kehadiran &amp; Dapatkan Poin XP</span>
+      </button>
+    </form>
+  </div>
+</div>

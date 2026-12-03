@@ -1,4 +1,4 @@
-{% load unfold %}
+{% load unfold ui_tags %}
 <div class="mb-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
     <!-- Card 1: Siklus Klasemen (XP Kompetisi & Level) -->
     <div class="bg-white dark:bg-base-900 border border-base-200 dark:border-base-800 rounded-xl p-5 shadow-sm flex flex-col justify-between gap-4">
@@ -22,15 +22,21 @@
 
         <div class="flex flex-wrap items-center gap-2">
             <a href="{% url 'admin:leaderboard_config_reset_today' %}"
-               onclick="return confirm('Reset Klasemen mulai HARI INI? Skor kompetisi dan level musim baru akan dimulai dari 0 XP tanpa menghapus saldo poin belanja.');"
+               data-confirm-title="Reset Klasemen Mulai Hari Ini?"
+               data-confirm-message="Skor kompetisi dan level musim baru akan dimulai dari 0 XP tanpa menghapus saldo poin belanja."
+               data-confirm-variant="danger"
+               data-confirm-cta="Ya, Reset Klasemen"
                class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg shadow transition">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                {% ui_icon 'refresh' 15 2 %}
                 Reset Klasemen Hari Ini (0 XP)
             </a>
             <a href="{% url 'admin:leaderboard_config_auto_semester' %}"
-               onclick="return confirm('Kembalikan jadwal klasemen ke Otomatis Tiap Semester (Januari &amp; Juli)?');"
+               data-confirm-title="Aktifkan Otomatis Semester?"
+               data-confirm-message="Kembalikan jadwal klasemen ke Otomatis Tiap Semester?"
+               data-confirm-variant="primary"
+               data-confirm-cta="Ya, Terapkan"
                class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-base-100 hover:bg-base-200 dark:bg-base-800 dark:hover:bg-base-700 text-base-700 dark:text-base-200 text-xs font-semibold rounded-lg border border-base-300 dark:border-base-700 shadow-sm transition">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                {% ui_icon 'calendar' 15 2 %}
                 Otomatis Semester
             </a>
         </div>
@@ -58,15 +64,21 @@
 
         <div class="flex flex-wrap items-center gap-2">
             <a href="{% url 'admin:leaderboard_config_reset_wallet_today' %}"
-               onclick="return confirm('Reset Poin Belanja mulai HARI INI? Semua saldo penukaran merchandise akan dimulai dari 0 tanpa mengubah klasemen.');"
-               class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg shadow transition">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path></svg>
+               data-confirm-title="Reset Poin Belanja Mulai Hari Ini?"
+               data-confirm-message="Semua saldo penukaran merchandise akan dimulai dari 0 tanpa mengubah skor klasemen publik."
+               data-confirm-variant="warning"
+               data-confirm-cta="Ya, Reset Poin Belanja"
+               class="adm-btn-amber inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg shadow transition">
+                {% ui_icon 'credit_card' 15 2 %}
                 Reset Poin Belanja Hari Ini (0 Saldo)
             </a>
             <a href="{% url 'admin:leaderboard_config_auto_yearly_wallet' %}"
-               onclick="return confirm('Kembalikan jadwal poin belanja ke Otomatis Tahunan?');"
+               data-confirm-title="Aktifkan Otomatis Tahunan?"
+               data-confirm-message="Kembalikan jadwal poin belanja merchandise ke Otomatis Tahunan?"
+               data-confirm-variant="primary"
+               data-confirm-cta="Ya, Terapkan"
                class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-base-100 hover:bg-base-200 dark:bg-base-800 dark:hover:bg-base-700 text-base-700 dark:text-base-200 text-xs font-semibold rounded-lg border border-base-300 dark:border-base-700 shadow-sm transition">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                {% ui_icon 'calendar' 15 2 %}
                 Otomatis Tahunan
             </a>
         </div>

@@ -51,11 +51,28 @@ def cache_page_server_only(timeout):
 
 def index(request):
     date_from, date_to = get_date_range(request)
+    rewards_qs = Reward.objects.filter(is_active=True).order_by('points_cost')
+    coupon_count = 0
+    if request.user.is_authenticated:
+        member_id = None
+        try:
+            member_id = request.user.member.member_id
+        except Exception:
+            member_id = request.user.username
+        if member_id:
+            coupon_count = RedemptionClaim.objects.filter(
+                member__member_id__iexact=member_id
+            ).exclude(status='rejected').count()
+
     return render(request, 'leaderboard/index.html', {
         'date_from': date_from.isoformat(),
         'date_to':   date_to.isoformat(),
         'search_q':  request.GET.get('q', ''),
-        'rewards':   Reward.objects.filter(is_active=True),
+        'rewards':   rewards_qs,
+        'quick_rewards': rewards_qs.filter(stock__gt=0)[:3],
+        'coupon_count': coupon_count,
+        'leaderboard_reset_date': LeaderboardConfig.get_active_reset_date().isoformat(),
+        'wallet_reset_date': LeaderboardConfig.get_active_wallet_reset_date().isoformat(),
     })
 
 @cache_page_server_only(60 * 10)
@@ -76,7 +93,7 @@ def api_overview(request):
     
     nominations = {}
     for role in ['student', 'lecturer', 'staff']:
-        top = next((m for m in live_members if m['role'] == role), None)
+        top = next((m for m in live_members if m['role'] == role and (m.get('total_p') or 0) > 0), None)
         if top:
             nominations[role] = top
 

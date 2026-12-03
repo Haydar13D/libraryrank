@@ -1,0 +1,11 @@
+{% load ui_tags %}
+<a href="{{ href }}" class="adm-kpi-card{% if highlight_amber %} adm-kpi-card--amber{% endif %}">
+  <div class="adm-kpi-top">
+    <span class="adm-kpi-label">{{ label }}</span>
+    <span class="adm-kpi-icon adm-kpi-icon--{{ icon_variant }}">
+      {% ui_icon icon_name 17 2 %}
+    </span>
+  </div>
+  <div class="adm-kpi-val">{{ value }}</div>
+  <div class="adm-kpi-note">{% if note_count is not None %}{{ note_count }} {% endif %}{{ note_label }}</div>
+</a>

@@ -66,7 +66,7 @@ class KohaWalletAndRefundTests(TestCase):
         PointTransaction.objects.create(cardnumber='L200220001', amount=50, transaction_type='redeem', description='Refund')
 
         with self._mock_koha_and_sat({date(2026, 8, 1): {'L200220001': 10}}, {date(2026, 8, 1): 0}, card='l200220001'):
-            members = get_live_members(date(2026, 8, 1), date(2026, 12, 1), search_q='L200220001')
+            members = get_live_members(date(2026, 8, 1), date.today(), search_q='L200220001')
         m = members[0]
         # 10 visits * 2 + 15 seminar = 35 gross XP; refund must NOT raise total_p above 35
         self.assertEqual(m['total_p'], 35)
@@ -79,7 +79,7 @@ class KohaWalletAndRefundTests(TestCase):
         PointTransaction.objects.create(cardnumber='L200220001', amount=80, transaction_type='redeem', description='Over-refund')
 
         with self._mock_koha_and_sat({date(2026, 8, 1): {'L200220001': 10}}, {date(2026, 8, 1): 0}):
-            members = get_live_members(date(2026, 8, 1), date(2026, 12, 1), search_q='L200220001')
+            members = get_live_members(date(2026, 8, 1), date.today(), search_q='L200220001')
         m = members[0]
         self.assertEqual(m['total_p'], 20)
         self.assertEqual(m['redeemed_p'], 0)

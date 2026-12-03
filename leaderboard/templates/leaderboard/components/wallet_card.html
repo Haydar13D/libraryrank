@@ -1,0 +1,54 @@
+{% load ui_tags %}
+<!-- Personal Wallet Card (UMS Navy Focal Anchor) -->
+<div class="arena-wallet-card" id="arenaWalletCard" data-lb-reset="{{ leaderboard_reset_date }}"
+  data-wallet-reset="{{ wallet_reset_date }}">
+  {% if auth_member_data.isAuthenticated %}
+  <div class="wallet-card-head">
+    <div class="wallet-user-info">
+      <div class="wallet-user-name" title="{{ auth_member_data.name }}">{{ auth_member_data.name }}</div>
+      <div class="wallet-user-meta" id="walletUserMeta">
+        {% if auth_member_data.memberId %}{{ auth_member_data.memberId }}{% else %}Akun SSO UMS{% endif %}
+      </div>
+    </div>
+    <span class="wallet-rank-pill" id="walletRankPill">{{ auth_member_data.role|default:"Civitas"|title }}</span>
+  </div>
+
+  <div class="wallet-metrics-grid">
+    <div class="wallet-metric-box">
+      <div class="wallet-metric-label">SKOR KLASEMEN</div>
+      <div class="wallet-metric-val" id="walletLeaderboardVal">— XP</div>
+      <div class="wallet-metric-note" id="walletLeaderboardNote">Periode aktif</div>
+    </div>
+    <div class="wallet-metric-box wallet-metric-box--gold">
+      <div class="wallet-metric-label">SALDO BELANJA</div>
+      <div class="wallet-metric-val wallet-metric-val--gold" id="walletSpendableVal">— XP</div>
+      <div class="wallet-metric-note" id="walletSpendableNote">Siap ditukar</div>
+    </div>
+  </div>
+
+  <div class="wallet-actions-row">
+    <button type="button" class="wallet-btn wallet-btn--ghost" id="btnWalletClaims">
+      {% ui_icon 'gift' 14 2 %}
+      Kupon Saya{% if coupon_count %} ({{ coupon_count }}){% endif %}
+    </button>
+    <a href="#merchCatalogSection" class="wallet-btn wallet-btn--primary" id="btnWalletRedeem">
+      Tukar Merchandise
+      {% ui_icon 'arrow_right' 14 '2.2' %}
+    </a>
+  </div>
+  {% else %}
+  <div class="wallet-guest-head">
+    <span class="wallet-rank-pill">CAS SSO UMS</span>
+    <div class="wallet-guest-title">Pantau saldo &amp; tukar merchandise</div>
+    <p class="wallet-guest-desc">Masuk dengan akun SSO UMS untuk melihat Skor Klasemen, Saldo Belanja XP, dan klaim
+      kupon merchandise resmi.</p>
+  </div>
+  <div class="wallet-actions-row">
+    <a href="{{ auth_member_data.loginUrl|default:'/accounts/login/?next=/' }}"
+      class="wallet-btn wallet-btn--primary">
+      Masuk dengan SSO UMS
+      {% ui_icon 'arrow_right' 14 '2.2' %}
+    </a>
+  </div>
+  {% endif %}
+</div>

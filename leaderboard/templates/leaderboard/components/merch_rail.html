@@ -1,0 +1,81 @@
+{% load static ui_tags %}
+<!-- Quick Merch Preview Card -->
+<div class="arena-merch-card">
+  <div class="arena-merch-head">
+    <span class="arena-merch-title">
+      {% if auth_member_data.isAuthenticated and auth_member_data.memberId %}
+      Bisa kamu tukar sekarang
+      {% else %}
+      Merchandise populer
+      {% endif %}
+    </span>
+    <a href="#merchCatalogSection" class="arena-merch-all">
+      Semua ({{ rewards|length }})
+      {% ui_icon 'arrow_right' 13 '2.2' %}
+    </a>
+  </div>
+  <div class="arena-merch-list" id="quickMerchList">
+    {% if auth_member_data.isAuthenticated and auth_member_data.memberId %}
+    <div class="arena-merch-empty">Memeriksa merchandise sesuai saldo XP Anda...</div>
+    {% else %}
+      {% for reward in quick_rewards %}
+      <button type="button" class="arena-merch-item" data-id="{{ reward.id }}" data-name="{{ reward.name }}"
+        data-cost="{{ reward.points_cost }}" data-stock="{{ reward.stock }}">
+        <span class="arena-merch-item-left">
+          <span class="arena-merch-name">{{ reward.name }}</span>
+          <span class="arena-merch-stock">Stok {{ reward.stock }} tersisa</span>
+        </span>
+        <span class="arena-merch-price">{{ reward.points_cost }} XP</span>
+      </button>
+      {% empty %}
+      <div class="arena-merch-empty">Belum ada merchandise aktif saat ini.</div>
+      {% endfor %}
+    {% endif %}
+  </div>
+</div>
+
+<!-- Visual Merchandise Catalog Carousel -->
+<div class="arena-catalog-card" id="merchCatalogSection">
+  <div class="arena-catalog-head">
+    <div class="arena-catalog-title-wrap">
+      <span class="arena-merch-title">
+        {% ui_icon 'gift' 15 2 %}
+        Katalog Merchandise
+      </span>
+    </div>
+    {% if rewards|length > 2 %}
+    <div class="arena-catalog-nav" aria-label="Geser katalog merchandise">
+      <button type="button" class="arena-carousel-btn" id="btnMerchPrev" aria-label="Merchandise sebelumnya" disabled>
+        {% ui_icon 'chevron_left' 14 '2.4' %}
+      </button>
+      <button type="button" class="arena-carousel-btn" id="btnMerchNext" aria-label="Merchandise berikutnya">
+        {% ui_icon 'chevron_right' 14 '2.4' %}
+      </button>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="arena-catalog-track" id="merchCarouselTrack">
+    {% for reward in rewards %}
+    <div class="merch-slide arena-catalog-slide" data-id="{{ reward.id }}" data-name="{{ reward.name }}"
+      data-cost="{{ reward.points_cost }}" data-stock="{{ reward.stock }}">
+      <div class="merch-img-wrap">
+        {% if reward.image_url %}
+        <img src="{{ reward.image_url }}" alt="{{ reward.name }}">
+        {% else %}
+        <img src="{% static 'img/merch/' %}{{ forloop.counter|default:1 }}.png" alt="{{ reward.name }}"
+          onerror="this.src='https://placehold.co/168x120/1e2230/949cae?text={{ reward.name|urlencode }}';">
+        {% endif %}
+      </div>
+      <div class="merch-title">{{ reward.name }}</div>
+      <div class="merch-cost">
+        {% ui_icon 'star' 13 2 %}
+        {{ reward.points_cost }} XP
+      </div>
+      <div class="merch-stock">Tersedia: {{ reward.stock }} unit</div>
+    </div>
+    {% empty %}
+    <div class="arena-merch-empty">Belum ada merchandise yang tersedia untuk penukaran.</div>
+    {% endfor %}
+  </div>
+</div>

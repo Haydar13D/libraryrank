@@ -79,3 +79,24 @@ class WalletResetConfigTests(TestCase):
         self.assertEqual(claim.points_spent, 50)
         default_claim = RedemptionClaim.objects.create(code='UMS-REDEEM-TEST02', member=member, reward=reward)
         self.assertEqual(default_claim.points_spent, 0)
+
+    def test_custom_semester_months_and_year_wraparound(self):
+        cfg = LeaderboardConfig.objects.create(
+            reset_mode='auto_semester',
+            semester_1_month=2,
+            semester_2_month=8,
+        )
+        with patch('leaderboard.models.date') as mock_date:
+            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+
+            # Jan 2027 (before Feb) wraps back to Aug 2026
+            mock_date.today.return_value = date(2027, 1, 15)
+            self.assertEqual(LeaderboardConfig.get_active_reset_date(), date(2026, 8, 1))
+
+            # Apr 2027 falls in Semester 1 (Feb 2027)
+            mock_date.today.return_value = date(2027, 4, 10)
+            self.assertEqual(LeaderboardConfig.get_active_reset_date(), date(2027, 2, 1))
+
+            # Nov 2027 falls in Semester 2 (Aug 2027)
+            mock_date.today.return_value = date(2027, 11, 20)
+            self.assertEqual(LeaderboardConfig.get_active_reset_date(), date(2027, 8, 1))

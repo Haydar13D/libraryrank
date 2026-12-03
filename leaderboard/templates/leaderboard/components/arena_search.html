@@ -1,0 +1,24 @@
+{% load ui_tags %}
+<!-- Live Search + Quick Result Card -->
+<div class="hero-search-wrap arena-search-wrap">
+  <span class="hero-search-icon" id="heroSearchIcon">
+    {% ui_icon 'search' 16 '2.2' %}
+  </span>
+  <input type="text" id="searchInput" class="hero-search-input" placeholder="Cari NIM, NIDN, atau nama…"
+    value="{{ search_q }}">
+  <kbd class="arena-kbd" aria-hidden="true">Ctrl K</kbd>
+
+  <div id="searchResultQuick" class="search-result-quick">
+    <div class="quick-left">
+      <div id="quickAvatar" class="quick-avatar"></div>
+      <div>
+        <div id="quickName" class="quick-name"></div>
+        <div id="quickFaculty" class="quick-sub"></div>
+      </div>
+    </div>
+    <div class="quick-right">
+      <div id="quickXP" class="quick-xp"></div>
+      <div class="quick-xp-label">Total XP</div>
+    </div>
+  </div>
+</div>

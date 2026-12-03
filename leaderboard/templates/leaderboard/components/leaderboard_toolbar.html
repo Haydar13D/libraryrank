@@ -1,0 +1,68 @@
+{% load ui_tags %}
+<!-- Unified Stage Toolbar + Custom Date Drawer -->
+<div class="arena-toolbar">
+  <div class="tab-nav">
+    <button class="tab-btn active" data-tab="overview">Overview</button>
+    <button class="tab-btn" data-tab="students">Mahasiswa</button>
+    <button class="tab-btn" data-tab="lecturers">Dosen</button>
+    <button class="tab-btn" data-tab="staff">Tendik / Staff</button>
+    <button class="tab-btn" data-tab="books">Buku Terpopuler</button>
+  </div>
+
+  <div class="arena-toolbar-right">
+    <div class="arena-period-dropdown" id="periodDropdown"
+      data-semester-from="{{ date_from }}" data-semester-to="{{ date_to }}">
+      <button type="button" class="arena-period-trigger" id="periodDropdownTrigger"
+        aria-expanded="false" aria-haspopup="listbox" title="Pilih periode klasemen">
+        {% ui_icon 'calendar' 14 2 %}
+        <span id="periodDropdownLabel">Semester Ini</span>
+        {% ui_icon 'chevron_down' 13 '2.2' 'currentColor' 'arena-period-caret' %}
+      </button>
+
+      <div class="arena-period-menu" id="periodDropdownMenu" role="listbox">
+        <button type="button" class="arena-period-option active" data-preset="semester" role="option" aria-selected="true">
+          <span>Semester Ini</span>
+          {% ui_icon 'check' 14 '2.4' 'currentColor' 'arena-period-check' %}
+        </button>
+        <button type="button" class="arena-period-option" data-preset="month" role="option" aria-selected="false">
+          <span>Bulan Ini</span>
+          {% ui_icon 'check' 14 '2.4' 'currentColor' 'arena-period-check' %}
+        </button>
+        <button type="button" class="arena-period-option" data-preset="year" role="option" aria-selected="false">
+          <span>Tahun Ini</span>
+          {% ui_icon 'check' 14 '2.4' 'currentColor' 'arena-period-check' %}
+        </button>
+        <button type="button" class="arena-period-option" data-preset="custom" role="option" aria-selected="false">
+          <span>Kustom Tanggal</span>
+          {% ui_icon 'check' 14 '2.4' 'currentColor' 'arena-period-check' %}
+        </button>
+      </div>
+    </div>
+
+    <div class="arena-export-group">
+      <button class="btn-exp g" id="btnExcelExport">
+        {% ui_icon 'bar_chart' 14 2 %}
+        Excel
+      </button>
+      <button class="btn-exp r" id="btnPdfExport">
+        {% ui_icon 'file_text' 14 2 %}
+        PDF
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Collapsible Custom Date Drawer -->
+<div class="custom-date-drawer arena-date-drawer" id="customDateDrawer">
+  <div class="date-input-wrap">
+    <span>Dari:</span>
+    <input type="date" id="dateFrom" value="{{ date_from }}">
+  </div>
+  <div class="date-input-wrap">
+    <span>Sampai:</span>
+    <input type="date" id="dateTo" value="{{ date_to }}">
+  </div>
+  <button class="btn-filter" id="btnFilter" title="Terapkan Filter Tanggal">
+    Terapkan
+  </button>
+</div>

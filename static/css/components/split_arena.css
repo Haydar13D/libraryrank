@@ -1,0 +1,338 @@
+/* 100vh Split Arena shell, toolbar, period dropdown, date drawer, and export actions */
+
+.split-arena {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 20px 32px 28px;
+  display: grid;
+  grid-template-columns: 420px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+  min-height: calc(100vh - 82px);
+}
+
+.arena-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  position: sticky;
+  top: 84px;
+}
+
+.arena-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.arena-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #EEF2FF;
+  border: 1px solid #C7D2FE;
+  color: #2F3185;
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+[data-theme="dark"] .arena-eyebrow {
+  background: #221C10;
+  border-color: #684511;
+  color: #FBBF24;
+}
+
+.arena-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.14;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+
+.arena-title span {
+  color: var(--primary);
+}
+
+.arena-subtitle {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.arena-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.arena-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.arena-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Period selector dropdown */
+.arena-period-dropdown {
+  position: relative;
+}
+
+.arena-period-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.arena-period-trigger:hover,
+.arena-period-dropdown.open .arena-period-trigger {
+  border-color: var(--primary);
+}
+
+.arena-period-trigger .arena-period-caret {
+  color: var(--muted);
+  transition: transform 0.16s ease;
+}
+
+.arena-period-dropdown.open .arena-period-caret {
+  transform: rotate(180deg);
+}
+
+.arena-period-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 172px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border-active);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 60;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+}
+
+[data-theme="dark"] .arena-period-menu {
+  background: #141826;
+  border-color: #283046;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+}
+
+.arena-period-dropdown.open .arena-period-menu {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.arena-period-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.arena-period-option:hover {
+  background: var(--surface2);
+  color: var(--text);
+}
+
+.arena-period-option .arena-period-check {
+  opacity: 0;
+  color: var(--primary);
+}
+
+.arena-period-option.active {
+  background: #EEF2FF;
+  color: #2F3185;
+  font-weight: 600;
+}
+
+.arena-period-option.active .arena-period-check {
+  opacity: 1;
+}
+
+[data-theme="dark"] .arena-period-option.active {
+  background: #1E223A;
+  color: #A5B4FC;
+}
+
+[data-theme="dark"] .arena-period-option.active .arena-period-check {
+  color: #A5B4FC;
+}
+
+/* Date drawer & export controls */
+.custom-date-drawer {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  align-self: flex-end;
+  animation: fadeInDrawer 0.2s ease;
+}
+
+.date-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 4px 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.date-input-wrap input[type="date"] {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  outline: none;
+}
+
+.btn-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.12s ease, transform 0.1s ease;
+}
+
+.btn-filter:hover {
+  opacity: 0.92;
+}
+
+.btn-filter:active {
+  transform: scale(0.97);
+}
+
+.arena-export-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-exp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.btn-exp:hover {
+  background: var(--surface2);
+  border-color: var(--border-active);
+}
+
+.btn-exp.g {
+  color: var(--green);
+}
+
+.btn-exp.r {
+  color: var(--red);
+}
+
+.arena-main {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.panel {
+  display: none;
+}
+
+.panel.active {
+  display: block;
+}
+
+@media (max-width: 1180px) {
+  .split-arena {
+    grid-template-columns: 360px minmax(0, 1fr);
+    padding: 18px 20px 24px;
+    gap: 20px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .split-arena {
+    grid-template-columns: 1fr;
+    min-height: auto;
+    padding: 16px 16px 24px;
+    gap: 20px;
+  }
+  .arena-rail {
+    position: static;
+  }
+  .arena-title {
+    font-size: 1.65rem;
+  }
+}

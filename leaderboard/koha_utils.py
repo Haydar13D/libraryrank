@@ -245,10 +245,13 @@ def get_live_members(date_from, date_to, search_q=None):
     except Exception:
         tiers = []
         
-    # Manual Points from Transactions
+    # Manual Points from Transactions (strictly within [date_from, date_to])
     try:
         from django.db.models import Sum, Count
-        pt_qs = PointTransaction.objects.filter(created_at__date__gte=date_from).values('cardnumber', 'transaction_type').annotate(total=Sum('amount'), cnt=Count('id'))
+        pt_qs = PointTransaction.objects.filter(
+            created_at__date__gte=date_from,
+            created_at__date__lte=date_to,
+        ).values('cardnumber', 'transaction_type').annotate(total=Sum('amount'), cnt=Count('id'))
         local_earned = {}
         local_redeemed = {}
         seminar_counts = {}
@@ -358,10 +361,9 @@ def get_live_members(date_from, date_to, search_q=None):
         total_p = visit_points + borrow_points + earned_pt
         available_p = max(0, total_p - redeemed_pt)
 
-        # Only include active people (with any library activity or local points), BUT always include staff and lecturer!
-        if v_cnt == 0 and b_cnt == 0 and sat_v_cnt == 0 and earned_pt == 0 and not search_q:
-            if role == 'student':
-                continue
+        # Only include active people with > 0 XP in the selected period (unless explicitly searching)
+        if total_p <= 0 and not search_q:
+            continue
 
         # Calculate live badges dynamically!
         badges = []
@@ -423,6 +425,67 @@ def get_live_members(date_from, date_to, search_q=None):
             's_cnt': s_cnt
         })
         
+    # Also merge local Member records who earned PointTransaction XP in [date_from, date_to]
+    # even if they had no Koha borrow/visit row in this period
+    try:
+        from .models import Member
+        seen_cards = {str(m.get('id', '')).strip().upper() for m in members}
+        extra_cards = [c for c, amt in local_earned.items() if amt > 0 and c not in seen_cards]
+        if extra_cards:
+            q_lower = (search_q or '').strip().lower()
+            for lm in Member.objects.select_related('faculty').filter(member_id__in=extra_cards):
+                c_up = (lm.member_id or '').strip().upper()
+                if not c_up or c_up in seen_cards or c_up in excluded_cards:
+                    continue
+                if exclude_librarians and lm.role == 'staff' and 'PERPUSTAKAAN' in (lm.department or '').upper():
+                    continue
+                if q_lower and q_lower not in (lm.name or '').lower() and q_lower not in c_up.lower():
+                    continue
+                earned_pt = local_earned.get(c_up, 0)
+                redeemed_pt = local_redeemed.get(c_up, 0)
+                total_p = earned_pt
+                available_p = max(0, total_p - redeemed_pt)
+                if total_p <= 0 and not search_q:
+                    continue
+                fac_name = lm.faculty.name if lm.faculty else (lm.department or '')
+                member_level = {'name': 'Visitor', 'level_num': 1, 'current_xp': total_p, 'min_xp': 0, 'max_xp': 100, 'progress_perc': 0, 'color': '#95a5a6'}
+                if tiers:
+                    for tier in tiers:
+                        if tier.max_xp is None or total_p <= tier.max_xp:
+                            denom = max(1, (tier.max_xp or total_p) - tier.min_xp) if tier.max_xp is not None else 1
+                            prog = int(((total_p - tier.min_xp) / denom) * 100) if tier.max_xp is not None else 100
+                            member_level = {
+                                'name': tier.name, 'level_num': tier.level_num, 'current_xp': total_p,
+                                'min_xp': tier.min_xp, 'max_xp': tier.max_xp if tier.max_xp is not None else total_p,
+                                'progress_perc': min(100, max(0, prog)), 'color': tier.color,
+                            }
+                            break
+                seen_cards.add(c_up)
+                members.append({
+                    'id': lm.member_id,
+                    'borrowernumber': None,
+                    'name': lm.name,
+                    'role': lm.role,
+                    'categorycode': lm.role.upper(),
+                    'faculty': fac_name,
+                    'faculty_color': '#2F3185',
+                    'initials': _format_initials(lm.name),
+                    'visits': total_p,
+                    'books': 0,
+                    'streak': 0,
+                    'sub': fac_name,
+                    'badges': [],
+                    'level': member_level,
+                    'total_p': total_p,
+                    'available_p': available_p,
+                    'redeemed_p': redeemed_pt,
+                    'v_cnt': 0,
+                    'b_cnt': 0,
+                    's_cnt': seminar_counts.get(c_up, 0),
+                })
+    except Exception:
+        pass
+
     # Sort members by total points descending
     members.sort(key=lambda x: x['total_p'], reverse=True)
     

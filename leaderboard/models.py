@@ -548,6 +548,11 @@ class SeminarRegistration(models.Model):
 
 
 class SeminarUpload(models.Model):
+    TARGET_STATUS_CHOICES = [
+        ('registered', 'Daftarkan Peserta Baru (Terdaftar)'),
+        ('attended', 'Presensi & Peserta Susulan (Hadir)'),
+    ]
+
     seminar = models.ForeignKey(
         'Seminar',
         on_delete=models.CASCADE,
@@ -556,11 +561,18 @@ class SeminarUpload(models.Model):
         related_name='uploads',
         help_text="Pilih Event / Seminar yang diselenggarakan"
     )
+    target_status = models.CharField(
+        max_length=20,
+        choices=TARGET_STATUS_CHOICES,
+        default='attended',
+        verbose_name='Mode Input',
+        help_text='Pilih "Daftarkan Peserta Baru" untuk mencatat pendaftar di meja perpus (status Terdaftar + poin daftar), atau "Presensi & Peserta Susulan" untuk langsung menandai Hadir + poin kehadiran & e-sertifikat.'
+    )
     title = models.CharField(max_length=200, blank=True, help_text="Opsional: Judul/Catatan tambahan")
     points = models.IntegerField(
         null=True,
         blank=True,
-        help_text="Opsional: Poin per peserta (jika dikosongkan, otomatis mengambil dari Kebijakan Poin XP / Event)"
+        help_text="Opsional: Poin per peserta (jika dikosongkan, otomatis mengambil dari Event / Kebijakan Poin XP)"
     )
     csv_file = models.FileField(upload_to='seminars/', help_text="Upload file CSV berisi satu kolom NIM/Cardnumber", blank=True, null=True)
     manual_input = models.TextField(blank=True, help_text="Atau input NIM/Cardnumber mahasiswa di sini (satu NIM per baris)")
@@ -569,8 +581,8 @@ class SeminarUpload(models.Model):
 
     class Meta:
         ordering = ['-created_at']
-        verbose_name = 'Presensi & Peserta Susulan (NIM/CSV)'
-        verbose_name_plural = 'Presensi & Peserta Susulan (NIM/CSV)'
+        verbose_name = 'Daftar & Presensi Peserta (NIM/CSV)'
+        verbose_name_plural = 'Daftar & Presensi Peserta (NIM/CSV)'
 
     def __str__(self):
         sem_title = self.seminar.title if self.seminar else (self.title or "Upload Seminar")
@@ -579,15 +591,23 @@ class SeminarUpload(models.Model):
     def save(self, *args, **kwargs):
         is_new = self.pk is None
         
-        # Otomatis ambil kebijakan poin jika tidak diisi manual
+        # Otomatis ambil kebijakan poin sesuai mode input jika tidak diisi manual
         if self.points is None:
-            policy = PointPolicy.objects.filter(action_type='seminar', is_active=True).first()
-            if policy:
-                self.points = policy.points
-            elif self.seminar and self.seminar.points_attend:
-                self.points = self.seminar.points_attend
+            if self.target_status == 'registered':
+                if self.seminar and self.seminar.points_register is not None:
+                    self.points = self.seminar.points_register
+                else:
+                    policy = PointPolicy.objects.filter(action_type='seminar_register', is_active=True).first()
+                    self.points = policy.points if policy else 2
             else:
-                self.points = 15
+                if self.seminar and self.seminar.points_attend is not None:
+                    self.points = self.seminar.points_attend
+                else:
+                    policy = (
+                        PointPolicy.objects.filter(action_type='seminar_attend', is_active=True).first()
+                        or PointPolicy.objects.filter(action_type='seminar', is_active=True).first()
+                    )
+                    self.points = policy.points if policy else 15
 
         if self.seminar and not self.title:
             self.title = self.seminar.title
@@ -596,7 +616,7 @@ class SeminarUpload(models.Model):
         
         if not self.processed and (self.csv_file or self.manual_input):
             try:
-                points = self.points or 15
+                points = self.points if self.points is not None else (2 if self.target_status == 'registered' else 15)
                 event_title = self.seminar.title if self.seminar else (self.title or "Seminar")
                 
                 cardnumbers = []
@@ -635,43 +655,69 @@ class SeminarUpload(models.Model):
                     transactions = []
                     now = timezone.now()
                     for cardnumber in unique_cardnumbers:
-                        transactions.append(PointTransaction(
-                            cardnumber=cardnumber,
-                            amount=points,
-                            transaction_type='seminar',
-                            description=f"Peserta Seminar: {event_title}"
-                        ))
-                        # Update status peserta di SeminarRegistration jika event seminar dipilih
-                        if self.seminar:
-                            member = Member.objects.filter(member_id=cardnumber).first()
-                            member_name = member.name if member else cardnumber
-                            member_email = member.email if (member and member.email) else f"{cardnumber.lower()}@student.ums.ac.id"
-                            
-                            reg, created = SeminarRegistration.objects.update_or_create(
-                                seminar=self.seminar,
-                                member_id=cardnumber,
-                                defaults={
-                                    'status': 'attended',
-                                    'attended_at': now,
-                                    'email': member_email,
-                                }
-                            )
-                            
-                            # Generate certificate & send email automatically
-                            if self.seminar.cert_template:
-                                try:
-                                    from .cert_utils import generate_certificate_pdf, send_certificate_email
-                                    generate_certificate_pdf(reg, member_name=member_name)
-                                    send_certificate_email(reg, member_name=member_name)
-                                except Exception as cert_err:
-                                    print(f"Error auto-generating certificate for {cardnumber}: {cert_err}")
-                            else:
-                                # Fallback email confirmation without certificate
-                                try:
-                                    from django.core.mail import send_mail
-                                    from django.conf import settings
-                                    subject = f"[UMSLibrary] Konfirmasi Kehadiran Seminar Berhasil - {self.seminar.title}"
-                                    message = f"""Halo {member_name},
+                        member = Member.objects.filter(member_id__iexact=cardnumber).first()
+                        member_name = member.name if member else cardnumber
+                        member_email = member.email if (member and member.email) else f"{cardnumber.lower()}@student.ums.ac.id"
+
+                        if self.target_status == 'registered':
+                            # Mode Daftarkan Peserta Baru: jangan timpa peserta yang sudah terdaftar/hadir
+                            if self.seminar:
+                                _, created = SeminarRegistration.objects.get_or_create(
+                                    seminar=self.seminar,
+                                    member_id=cardnumber,
+                                    defaults={
+                                        'status': 'registered',
+                                        'email': member_email,
+                                    }
+                                )
+                                if created and points > 0:
+                                    transactions.append(PointTransaction(
+                                        cardnumber=cardnumber,
+                                        amount=points,
+                                        transaction_type='seminar',
+                                        description=f"Pendaftaran Seminar (Admin): {event_title}"
+                                    ))
+                            elif points > 0:
+                                transactions.append(PointTransaction(
+                                    cardnumber=cardnumber,
+                                    amount=points,
+                                    transaction_type='seminar',
+                                    description=f"Pendaftaran Seminar (Admin): {event_title}"
+                                ))
+                        else:
+                            # Mode Presensi & Peserta Susulan (Hadir)
+                            transactions.append(PointTransaction(
+                                cardnumber=cardnumber,
+                                amount=points,
+                                transaction_type='seminar',
+                                description=f"Peserta Seminar: {event_title}"
+                            ))
+                            if self.seminar:
+                                reg, _ = SeminarRegistration.objects.update_or_create(
+                                    seminar=self.seminar,
+                                    member_id=cardnumber,
+                                    defaults={
+                                        'status': 'attended',
+                                        'attended_at': now,
+                                        'email': member_email,
+                                    }
+                                )
+                                
+                                # Generate certificate & send email automatically
+                                if self.seminar.cert_template:
+                                    try:
+                                        from .cert_utils import generate_certificate_pdf, send_certificate_email
+                                        generate_certificate_pdf(reg, member_name=member_name)
+                                        send_certificate_email(reg, member_name=member_name)
+                                    except Exception as cert_err:
+                                        print(f"Error auto-generating certificate for {cardnumber}: {cert_err}")
+                                else:
+                                    # Fallback email confirmation without certificate
+                                    try:
+                                        from django.core.mail import send_mail
+                                        from django.conf import settings
+                                        subject = f"[UMSLibrary] Konfirmasi Kehadiran Seminar Berhasil - {self.seminar.title}"
+                                        message = f"""Halo {member_name},
 
 Selamat! Konfirmasi kehadiran Anda untuk seminar berikut telah berhasil diproses:
 
@@ -684,17 +730,18 @@ Terima kasih telah berpartisipasi dalam kegiatan UMSLibrary!
 Salam Hangat,
 Team UMSLibrary
 """
-                                    send_mail(
-                                        subject,
-                                        message,
-                                        settings.DEFAULT_FROM_EMAIL or 'noreply@ums.ac.id',
-                                        [reg.email],
-                                        fail_silently=True
-                                    )
-                                except Exception:
-                                    pass
+                                        send_mail(
+                                            subject,
+                                            message,
+                                            settings.DEFAULT_FROM_EMAIL or 'noreply@ums.ac.id',
+                                            [reg.email],
+                                            fail_silently=True
+                                        )
+                                    except Exception:
+                                        pass
 
-                    PointTransaction.objects.bulk_create(transactions)
+                    if transactions:
+                        PointTransaction.objects.bulk_create(transactions)
                 
                 self.processed = True
                 super().save(update_fields=['processed', 'points', 'title'])
@@ -754,13 +801,13 @@ class APIKey(models.Model):
 class LeaderboardConfig(models.Model):
     RESET_MODE_CHOICES = [
         ('manual', 'Manual (Reset Kapan Saja)'),
-        ('auto_semester', 'Otomatis Tiap Semester (Jan & Jul)'),
+        ('auto_semester', 'Otomatis Tiap Semester (Sesuai Bulan Semester)'),
         ('auto_yearly', 'Otomatis Tahunan'),
     ]
     WALLET_RESET_MODE_CHOICES = [
         ('never', 'Akumulasi Terus (Sejak Tanggal Mulai Program)'),
         ('auto_yearly', 'Otomatis Tahunan'),
-        ('auto_semester', 'Otomatis Tiap Semester (Jan & Jul)'),
+        ('auto_semester', 'Otomatis Tiap Semester (Sesuai Bulan Semester)'),
         ('manual', 'Manual (Reset Kapan Saja)'),
     ]
     MONTH_CHOICES = [
@@ -770,6 +817,18 @@ class LeaderboardConfig(models.Model):
     ]
     
     reset_mode = models.CharField(max_length=20, choices=RESET_MODE_CHOICES, default='auto_semester', help_text="Pilih sistem kapan poin & klasemen akan di-reset menjadi 0.")
+    semester_1_month = models.IntegerField(
+        choices=MONTH_CHOICES,
+        default=1,
+        verbose_name="Bulan Awal Semester 1",
+        help_text="Bulan dimulainya semester pertama dalam setahun pada mode Otomatis Semester (misal: Januari atau Februari)."
+    )
+    semester_2_month = models.IntegerField(
+        choices=MONTH_CHOICES,
+        default=7,
+        verbose_name="Bulan Awal Semester 2",
+        help_text="Bulan dimulainya semester kedua dalam setahun pada mode Otomatis Semester (misal: Juli atau Agustus)."
+    )
     yearly_reset_month = models.IntegerField(choices=MONTH_CHOICES, default=8, help_text="Jika memilih 'Otomatis Tahunan', pada tanggal 1 bulan apa reset dilakukan? (Default: Agustus)")
     manual_reset_date = models.DateField(null=True, blank=True, help_text="Jika memilih 'Manual', masukkan tanggal mulainya musim ini. Semua poin sebelum tanggal ini akan diabaikan.")
 
@@ -840,10 +899,15 @@ class LeaderboardConfig(models.Model):
         return config
 
     @staticmethod
-    def _scheduled_reset_date(today, mode, yearly_month):
+    def _scheduled_reset_date(today, mode, yearly_month, semester_1_month=1, semester_2_month=7):
         """Compute scheduled period start date for auto_semester / auto_yearly modes."""
         if mode == 'auto_semester':
-            return today.replace(month=1 if today.month <= 6 else 7, day=1)
+            m1, m2 = sorted([semester_1_month or 1, semester_2_month or 7])
+            if today.month >= m2:
+                return date(today.year, m2, 1)
+            if today.month >= m1:
+                return date(today.year, m1, 1)
+            return date(today.year - 1, m2, 1)
         if mode == 'auto_yearly':
             if today.month >= yearly_month:
                 return today.replace(month=yearly_month, day=1)
@@ -862,7 +926,13 @@ class LeaderboardConfig(models.Model):
         if config.reset_mode == 'manual':
             return config.manual_reset_date or today.replace(year=2000, month=1, day=1)
 
-        scheduled = cls._scheduled_reset_date(today, config.reset_mode, config.yearly_reset_month)
+        scheduled = cls._scheduled_reset_date(
+            today,
+            config.reset_mode,
+            config.yearly_reset_month,
+            config.semester_1_month,
+            config.semester_2_month,
+        )
         return scheduled or today.replace(year=2000, month=1, day=1)
 
     @classmethod
@@ -887,6 +957,8 @@ class LeaderboardConfig(models.Model):
             today,
             mode,
             config.wallet_yearly_reset_month or 8,
+            config.semester_1_month,
+            config.semester_2_month,
         )
         return max(scheduled, floor) if scheduled else floor
 

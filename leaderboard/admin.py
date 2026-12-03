@@ -34,6 +34,8 @@ class LeaderboardConfigAdmin(ModelAdmin):
     change_form_before_template = 'leaderboard/admin/leaderboard_config_banner.html'
     
     conditional_fields = {
+        'semester_1_month': 'reset_mode === "auto_semester" || wallet_reset_mode === "auto_semester"',
+        'semester_2_month': 'reset_mode === "auto_semester" || wallet_reset_mode === "auto_semester"',
         'yearly_reset_month': 'reset_mode === "auto_yearly"',
         'manual_reset_date': 'reset_mode === "manual"',
         'wallet_yearly_reset_month': 'wallet_reset_mode === "auto_yearly"',
@@ -45,10 +47,12 @@ class LeaderboardConfigAdmin(ModelAdmin):
         ('Pengaturan Siklus Klasemen (XP Kompetisi & Level)', {
             'fields': (
                 'reset_mode',
+                'semester_1_month',
+                'semester_2_month',
                 'yearly_reset_month',
                 'manual_reset_date',
             ),
-            'description': 'Pilih sistem reset klasemen dan level musiman yang Anda inginkan. Jika memilih Otomatis Semester, sistem akan bekerja mandiri tanpa perlu disetel ulang.'
+            'description': 'Pilih sistem reset klasemen dan level musiman yang Anda inginkan. Pada mode Otomatis Semester, Anda bebas mengatur bulan awal Semester 1 & Semester 2 (misal: Februari & Agustus, atau Maret & September).'
         }),
         ('Pengaturan Siklus Poin Belanja (Saldo Tukar Merchandise)', {
             'fields': (
@@ -281,18 +285,18 @@ from django.db import models
 from django.forms import Textarea
 @admin.register(SeminarUpload)
 class SeminarUploadAdmin(ModelAdmin):
-    list_display = ['get_seminar_title', 'get_points_display', 'input_method', 'processed', 'created_at']
-    list_filter = ['processed', 'seminar']
+    list_display = ['get_seminar_title', 'target_status_badge', 'get_points_display', 'input_method', 'processed', 'created_at']
+    list_filter = ['target_status', 'processed', 'seminar']
     search_fields = ['seminar__title', 'title']
     readonly_fields = ['processed']
     fieldsets = (
-        ('Target Event / Seminar', {
-            'fields': ('seminar', 'points'),
-            'description': 'Pilih seminar tujuan. Peserta yang dimasukkan otomatis mendapatkan poin kehadiran dan e-sertifikat (jika template sertifikat aktif di seminar).'
+        ('Target Event & Mode Input', {
+            'fields': ('seminar', 'target_status', 'points'),
+            'description': 'Pilih seminar tujuan dan Mode Input: "Daftarkan Peserta Baru" untuk mencatat pendaftar di perpus (status Terdaftar + poin daftar), atau "Presensi & Peserta Susulan" untuk langsung menandai Hadir + poin kehadiran & e-sertifikat.'
         }),
-        ('Input Peserta & Presensi Susulan', {
+        ('Input Daftar NIM / CSV', {
             'fields': ('manual_input', 'csv_file', 'processed'),
-            'description': 'Ketik/paste daftar NIM (satu NIM per baris), atau unggah file CSV berisi kolom NIM. Cocok untuk mahasiswa walk-in / on-the-spot yang tidak sempat mendaftar online.'
+            'description': 'Ketik/paste daftar NIM (satu NIM per baris), atau unggah file CSV berisi kolom NIM. Cocok untuk pendaftaran massal maupun peserta walk-in / on-the-spot.'
         }),
     )
 
@@ -301,7 +305,20 @@ class SeminarUploadAdmin(ModelAdmin):
         seminar_id = request.GET.get('seminar')
         if seminar_id:
             initial['seminar'] = seminar_id
+        target_status = request.GET.get('target_status')
+        if target_status in ('registered', 'attended'):
+            initial['target_status'] = target_status
         return initial
+
+    @display(description='Mode Input')
+    def target_status_badge(self, obj):
+        if obj.target_status == 'registered':
+            return format_html(
+                '<span style="display:inline-flex; align-items:center; background:#EEF2FF; color:#2F3185; border:1px solid #C7D2FE; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; white-space:nowrap;">Daftarkan Peserta</span>'
+            )
+        return format_html(
+            '<span style="display:inline-flex; align-items:center; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; white-space:nowrap;">Presensi Hadir</span>'
+        )
 
     formfield_overrides = {
         models.TextField: {'widget': Textarea(attrs={
@@ -502,17 +519,37 @@ class RedemptionClaimAdmin(ModelAdmin):
         
         if obj.status == 'pending':
             url_process = reverse('admin:process_redemption_claim', args=[obj.id])
-            btn_process = format_html('<a href="{}" style="background-color: #1cbdb3; color: white; padding: 4px 12px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 12px; white-space: nowrap;">Tandai Selesai</a>', url_process)
+            btn_process = format_html(
+                '<a href="{}" data-confirm-title="Tandai Klaim Selesai?" '
+                'data-confirm-message="Pastikan pemustaka sudah menerima merchandise fisik sebelum menyelesaikan klaim ini." '
+                'data-confirm-variant="primary" data-confirm-cta="Ya, Tandai Selesai" '
+                'style="background-color: #2F3185; color: white; padding: 5px 12px; border-radius: 7px; text-decoration: none; font-weight: 600; font-size: 12px; white-space: nowrap;">Tandai Selesai</a>',
+                url_process,
+            )
             
             url_reject = reverse('admin:reject_redemption_claim', args=[obj.id])
-            btn_reject = format_html('<a href="{}" style="background-color: #ef4444; color: white; padding: 4px 12px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 12px; white-space: nowrap;" onclick="return confirm(\'Tolak klaim ini? Stok barang dan poin mahasiswa akan dikembalikan ke sistem.\');">Tolak</a>', url_reject)
+            btn_reject = format_html(
+                '<a href="{}" data-confirm-title="Tolak Klaim Merchandise?" '
+                'data-confirm-message="Stok barang dan poin mahasiswa akan dikembalikan otomatis ke sistem." '
+                'data-confirm-variant="danger" data-confirm-cta="Ya, Tolak Klaim" '
+                'style="background-color: #DC2626; color: white; padding: 5px 12px; border-radius: 7px; text-decoration: none; font-weight: 600; font-size: 12px; white-space: nowrap;">Tolak</a>',
+                url_reject,
+            )
             
             return format_html('<div style="display: flex; gap: 8px; align-items: center;">{} {} {}</div>', btn_detail, btn_process, btn_reject)
             
         elif obj.status == 'claimed':
-            btn_process = format_html('<span style="color: #9ca3af; font-weight: bold; font-size: 12px; white-space: nowrap;">Selesai ?</span>')
+            btn_process = format_html(
+                '<span style="display: inline-flex; align-items: center; gap: 4px; color: #059669; font-weight: 700; font-size: 12px; white-space: nowrap;">'
+                '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>'
+                'Selesai</span>'
+            )
         else:
-            btn_process = format_html('<span style="color: #ef4444; font-weight: bold; font-size: 12px; white-space: nowrap;">Ditolak ❌</span>')
+            btn_process = format_html(
+                '<span style="display: inline-flex; align-items: center; gap: 4px; color: #DC2626; font-weight: 700; font-size: 12px; white-space: nowrap;">'
+                '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>'
+                'Ditolak</span>'
+            )
             
         return format_html('<div style="display: flex; gap: 8px; align-items: center;">{} {}</div>', btn_detail, btn_process)
 
@@ -533,7 +570,7 @@ class RedemptionClaimAdmin(ModelAdmin):
 
 @admin.register(Seminar)
 class SeminarAdmin(ModelAdmin):
-    list_display = ('title', 'category_badge', 'mode_badge', 'date', 'peserta_stats', 'claim_code', 'code_status', 'quick_actions')
+    list_display = ('title', 'category_badge', 'mode_badge', 'date', 'peserta_stats', 'claim_code_badge', 'code_status', 'quick_actions')
     list_filter = ('category', 'event_mode', 'claim_code_active', 'date')
     search_fields = ('title', 'speaker', 'claim_code', 'location')
     actions = ['activate_claim_code', 'deactivate_claim_code']
@@ -579,28 +616,41 @@ class SeminarAdmin(ModelAdmin):
         }),
     )
 
-    @display(description='Kategori', label=True)
+    @display(description='Kategori')
     def category_badge(self, obj):
-        colors = {
-            'seminar': '#3b82f6',
-            'workshop': '#8b5cf6',
-            'training': '#f59e0b',
-            'webinar': '#06b6d4',
-            'book_review': '#ec4899',
-            'other': '#6b7280',
+        styles = {
+            'seminar': ('#EEF2FF', '#2F3185', '#C7D2FE'),
+            'workshop': ('#F5F3FF', '#5B21B6', '#DDD6FE'),
+            'training': ('#FFFBEB', '#B45309', '#FDE68A'),
+            'webinar': ('#ECFEFF', '#0E7490', '#A5F3FC'),
+            'book_review': ('#FDF2F8', '#BE185D', '#FBCFE8'),
+            'other': ('#F3F4F6', '#4B5563', '#E5E7EB'),
         }
-        color = colors.get(obj.category, '#3b82f6')
-        return format_html('<span style="background:{}; color:#fff; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:700;">{}</span>', color, obj.get_category_display())
+        bg, fg, bd = styles.get(obj.category, ('#EEF2FF', '#2F3185', '#C7D2FE'))
+        return format_html(
+            '<span style="display:inline-flex; align-items:center; background:{}; color:{}; border:1px solid {}; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; white-space:nowrap;">{}</span>',
+            bg, fg, bd, obj.get_category_display()
+        )
 
-    @display(description='Format', label=True)
+    @display(description='Format')
     def mode_badge(self, obj):
         mode_configs = {
-            'offline': {'color': '#10b981', 'label': 'Offline'},
-            'online': {'color': '#06b6d4', 'label': 'Online'},
-            'hybrid': {'color': '#8b5cf6', 'label': 'Hybrid'},
+            'offline': ('#ECFDF5', '#047857', '#A7F3D0', 'Tatap Muka'),
+            'online': ('#EFF6FF', '#1D4ED8', '#BFDBFE', 'Daring'),
+            'hybrid': ('#EEF2FF', '#3730A3', '#C7D2FE', 'Hybrid'),
         }
-        cfg = mode_configs.get(obj.event_mode, {'color': '#6b7280', 'label': obj.get_event_mode_display()})
-        return format_html('<span style="background:{}; color:#fff; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:700;">{}</span>', cfg['color'], cfg['label'])
+        bg, fg, bd, label = mode_configs.get(obj.event_mode, ('#F3F4F6', '#4B5563', '#E5E7EB', obj.get_event_mode_display()))
+        return format_html(
+            '<span style="display:inline-flex; align-items:center; background:{}; color:{}; border:1px solid {}; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; white-space:nowrap;">{}</span>',
+            bg, fg, bd, label
+        )
+
+    @display(description='Kode Klaim', ordering='claim_code')
+    def claim_code_badge(self, obj):
+        return format_html(
+            '<span style="display:inline-flex; align-items:center; background:#F3F4F6; color:#111827; border:1px solid #E5E7EB; padding:3px 8px; border-radius:6px; font-family:ui-monospace,JetBrains Mono,monospace; font-size:11px; font-weight:600; white-space:nowrap;">{}</span>',
+            obj.claim_code
+        )
 
     @display(description='Poster')
     def image_thumbnail(self, obj):
@@ -648,15 +698,21 @@ class SeminarAdmin(ModelAdmin):
     @display(description='Aksi Cepat')
     def quick_actions(self, obj):
         url_peserta = reverse('admin:leaderboard_seminarregistration_changelist') + f'?seminar__id__exact={obj.id}'
-        url_upload = reverse('admin:leaderboard_seminarupload_add') + f'?seminar={obj.id}'
+        url_register = reverse('admin:leaderboard_seminarupload_add') + f'?seminar={obj.id}&target_status=registered'
+        url_upload = reverse('admin:leaderboard_seminarupload_add') + f'?seminar={obj.id}&target_status=attended'
         return format_html(
-            '<div style="display:flex; flex-direction:column; gap:4px;">'
-            '<a href="{}" style="display:inline-flex; align-items:center; justify-content:center; gap:4px; background:#3b82f6; color:#fff; padding:3px 8px; border-radius:4px; font-size:11px; font-weight:700; text-decoration:none; white-space:nowrap;">'
-            '👥 Lihat Peserta</a>'
-            '<a href="{}" style="display:inline-flex; align-items:center; justify-content:center; gap:4px; background:#8b5cf6; color:#fff; padding:3px 8px; border-radius:4px; font-size:11px; font-weight:700; text-decoration:none; white-space:nowrap;">'
-            '📥 Input Presensi/NIM</a>'
+            '<div style="display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">'
+            '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#FFFFFF; color:#1F2937; border:1px solid #D1D5DB; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
+            'Peserta</a>'
+            '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#EEF2FF; color:#2F3185; border:1px solid #C7D2FE; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>'
+            'Daftar</a>'
+            '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#2F3185; color:#FFFFFF; border:1px solid #23256B; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>'
+            'Presensi</a>'
             '</div>',
-            url_peserta, url_upload
+            url_peserta, url_register, url_upload
         )
 
     @admin.action(description="Aktifkan Klaim Kode Kehadiran")

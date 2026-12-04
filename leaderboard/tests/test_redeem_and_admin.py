@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from leaderboard.context_processors import cas_settings
 from leaderboard.models import (
+    SEMINAR_CLAIM_CODE_CHARS,
     Faculty,
     LeaderboardConfig,
     Member,
@@ -24,6 +25,9 @@ from leaderboard.models import (
     PointTransaction,
     RedemptionClaim,
     Reward,
+    Seminar,
+    SeminarRegistration,
+    SeminarUpload,
 )
 from leaderboard.views import (
     _get_koha_primary_email,
@@ -823,4 +827,523 @@ class PublicAuthUITests(TestCase):
                 html = resp.content.decode('utf-8')
                 self.assertIn(reward.image_url, html)
                 self.assertIn('Tumbler Eksklusif', html)
+
+
+class SeminarClaimCodeTests(TestCase):
+    def _seminar_kwargs(self, title='Workshop Literasi'):
+        now = timezone.now()
+        return {
+            'title': title,
+            'speaker': 'Tim Perpustakaan',
+            'date': now + real_timedelta(days=2),
+            'registration_open': now - real_timedelta(days=1),
+            'registration_close': now + real_timedelta(days=1),
+        }
+
+    def test_seminar_auto_generates_6_char_safe_claim_code(self):
+        sem = Seminar.objects.create(**self._seminar_kwargs())
+        self.assertEqual(len(sem.claim_code), 6)
+        self.assertTrue(all(ch in SEMINAR_CLAIM_CODE_CHARS for ch in sem.claim_code))
+
+    def test_admin_add_omits_claim_code_and_regenerate_updates_it(self):
+        admin_user = User.objects.create_superuser(
+            username='admin_sem', email='admin@ums.ac.id', password='pass'
+        )
+        self.client.force_login(admin_user)
+
+        add_get = self.client.get(reverse('admin:leaderboard_seminar_add'))
+        self.assertEqual(add_get.status_code, 200)
+        self.assertNotIn('name="claim_code"', add_get.content.decode('utf-8'))
+
+        now = timezone.now()
+        local_now = timezone.localtime(now)
+        dt_ev = local_now + real_timedelta(days=3)
+        dt_open = local_now - real_timedelta(days=1)
+        dt_close = local_now + real_timedelta(days=2)
+
+        add_post = self.client.post(
+            reverse('admin:leaderboard_seminar_add'),
+            data={
+                'title': 'Seminar Auto Code',
+                'category': 'seminar',
+                'event_mode': 'offline',
+                'description': 'Deskripsi',
+                'speaker': 'Narasumber',
+                'date_0': dt_ev.strftime('%Y-%m-%d'),
+                'date_1': dt_ev.strftime('%H:%M:%S'),
+                'registration_open_0': dt_open.strftime('%Y-%m-%d'),
+                'registration_open_1': dt_open.strftime('%H:%M:%S'),
+                'registration_close_0': dt_close.strftime('%Y-%m-%d'),
+                'registration_close_1': dt_close.strftime('%H:%M:%S'),
+                'points_register': '2',
+                'points_attend': '15',
+                'cert_font_family': 'arialbd.ttf',
+                'cert_name_font_size': '52',
+                'cert_name_color': '#1e293b',
+                'cert_name_pos_x': '50',
+                'cert_name_pos_y': '560',
+                'cert_nim_pos_x': '50',
+                'cert_nim_pos_y': '630',
+                'cert_number_pos_x': '50',
+                'cert_number_pos_y': '320',
+            },
+        )
+        self.assertEqual(add_post.status_code, 302)
+        sem = Seminar.objects.get(title='Seminar Auto Code')
+        old_code = sem.claim_code
+        self.assertEqual(len(old_code), 6)
+        self.assertTrue(all(ch in SEMINAR_CLAIM_CODE_CHARS for ch in old_code))
+
+        change_get = self.client.get(reverse('admin:leaderboard_seminar_change', args=[sem.pk]))
+        self.assertEqual(change_get.status_code, 200)
+        change_html = change_get.content.decode('utf-8')
+        self.assertIn(old_code, change_html)
+        self.assertNotIn('name="claim_code"', change_html)
+        self.assertIn('name="cert_name_pos_x"', change_html)
+        self.assertIn('modal-slider-name-x', change_html)
+
+        # Regenerate via detail action URL
+        regen_url = reverse('admin:leaderboard_seminar_regenerate_claim_code_detail', args=[sem.pk])
+        regen_resp = self.client.get(regen_url)
+        self.assertEqual(regen_resp.status_code, 302)
+        sem.refresh_from_db()
+        self.assertEqual(len(sem.claim_code), 6)
+        self.assertTrue(all(ch in SEMINAR_CLAIM_CODE_CHARS for ch in sem.claim_code))
+        self.assertNotEqual(sem.claim_code, old_code)
+
+        # Toggle claim_code_active directly from changelist switch endpoint
+        changelist = self.client.get(reverse('admin:leaderboard_seminar_changelist'))
+        self.assertEqual(changelist.status_code, 200)
+        toggle_url = reverse('admin:toggle_seminar_claim_code', args=[sem.pk])
+        self.assertIn(toggle_url, changelist.content.decode('utf-8'))
+        self.assertFalse(sem.claim_code_active)
+
+        toggle_resp = self.client.get(toggle_url)
+        self.assertEqual(toggle_resp.status_code, 302)
+        sem.refresh_from_db()
+        self.assertTrue(sem.claim_code_active)
+
+    def test_certificate_horizontal_x_positioning(self):
+        from leaderboard.cert_utils import _calc_centered_x
+        self.assertEqual(_calc_centered_x(1000, 200, 50), 400)
+        self.assertEqual(_calc_centered_x(1000, 200, 25), 150)
+        self.assertEqual(_calc_centered_x(1000, 200, 80), 700)
+        self.assertEqual(_calc_centered_x(1000, 200, 0), 0)
+        self.assertEqual(_calc_centered_x(1000, 200, 100), 800)
+
+    def test_admin_form_native_time_widget_poster_preview_and_detailed_errors(self):
+        admin_user = User.objects.create_superuser(
+            username='admin_ux', email='admin_ux@ums.ac.id', password='pass'
+        )
+        self.client.force_login(admin_user)
+
+        add_get = self.client.get(reverse('admin:leaderboard_seminar_add'))
+        self.assertEqual(add_get.status_code, 200)
+        add_html = add_get.content.decode('utf-8')
+        self.assertIn('type="date"', add_html)
+        self.assertIn('type="time"', add_html)
+        self.assertNotIn('DateTimeShortcuts.js', add_html)
+        self.assertIn('id="seminar-poster-preview-img"', add_html)
+
+        invalid_post = self.client.post(
+            reverse('admin:leaderboard_seminar_add'),
+            data={'title': 'Incomplete Seminar'},
+        )
+        self.assertEqual(invalid_post.status_code, 200)
+        err_html = invalid_post.content.decode('utf-8')
+        self.assertIn('Please correct the errors below.', err_html)
+        self.assertIn('href="#id_speaker"', err_html)
+        self.assertIn('href="#id_date"', err_html)
+
+    def test_certificate_not_auto_emailed_and_quick_action_uses_koha_firstname_email(self):
+        buf = BytesIO()
+        Image.new('RGB', (400, 250), color=(255, 255, 255)).save(buf, format='PNG')
+        tpl = SimpleUploadedFile('cert_tpl.png', buf.getvalue(), content_type='image/png')
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media, EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'):
+                now = timezone.now()
+                sem = Seminar.objects.create(
+                    title='Seminar Uji Koha',
+                    speaker='Pembicara',
+                    date=now + real_timedelta(days=2),
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                    claim_code_active=True,
+                    cert_template=tpl,
+                )
+                reg1 = SeminarRegistration.objects.create(
+                    seminar=sem,
+                    member_id='L200230001',
+                    email='l200230001@student.ums.ac.id',
+                    status='registered',
+                )
+                reg2 = SeminarRegistration.objects.create(
+                    seminar=sem,
+                    member_id='L200230002',
+                    email='',
+                    status='attended',
+                    attended_at=now,
+                )
+
+                # 1. Claim attendance via API generates PDF but sends NO automatic email
+                koha_rows = {
+                    'L200230001': ('Budi', 'Santoso', 'budi.koha@ums.ac.id'),
+                    'L200230002': ('Siti', 'Rahma', ''),
+                }
+                koha_conn = MagicMock()
+                koha_cursor = MagicMock()
+                last_lookup = {'key': None}
+
+                def _exec(sql, params=None):
+                    last_lookup['key'] = params[0] if params else None
+
+                koha_cursor.execute.side_effect = _exec
+                koha_cursor.fetchone.side_effect = lambda: koha_rows.get(last_lookup['key'])
+                koha_conn.cursor.return_value.__enter__.return_value = koha_cursor
+
+                with patch('leaderboard.cert_utils.connections', {'koha': koha_conn}), \
+                     patch('leaderboard.views.cache.clear'):
+                    claim_resp = self.client.post(
+                        '/api/seminar/claim/',
+                        data={'member_id': 'L200230001', 'seminar_id': sem.id, 'claim_code': sem.claim_code},
+                        content_type='application/json',
+                    )
+                    self.assertEqual(claim_resp.status_code, 200)
+                    reg1.refresh_from_db()
+                    self.assertTrue(bool(reg1.certificate_pdf))
+                    self.assertIsNone(reg1.certificate_sent_at)
+                    self.assertEqual(len(mail.outbox), 0)
+
+                    # 2. Admin changelist shows Kirim Sertifikat (2) quick action
+                    admin_user = User.objects.create_superuser(
+                        username='admin_cert', email='admin_cert@ums.ac.id', password='pass'
+                    )
+                    self.client.force_login(admin_user)
+                    changelist = self.client.get(reverse('admin:leaderboard_seminar_changelist'))
+                    self.assertEqual(changelist.status_code, 200)
+                    send_url = reverse('admin:send_seminar_certificates', args=[sem.pk])
+                    self.assertIn(send_url, changelist.content.decode('utf-8'))
+                    self.assertIn('Kirim Sertifikat (2)', changelist.content.decode('utf-8'))
+
+                    # 3. Clicking Kirim Sertifikat sends email to Koha primary email with merged firstname+surname, skips reg2
+                    send_resp = self.client.get(send_url, follow=True)
+                    self.assertEqual(send_resp.status_code, 200)
+                    self.assertEqual(len(mail.outbox), 1)
+                    self.assertEqual(mail.outbox[0].to, ['budi.koha@ums.ac.id'])
+                    self.assertIn('Halo Budi Santoso,', mail.outbox[0].body)
+                    self.assertEqual(len(mail.outbox[0].attachments), 1)
+
+                    reg1.refresh_from_db()
+                    reg2.refresh_from_db()
+                    self.assertIsNotNone(reg1.certificate_sent_at)
+                    self.assertEqual(reg1.email, 'budi.koha@ums.ac.id')
+                    self.assertIsNone(reg2.certificate_sent_at)
+                    self.assertIn('L200230002', send_resp.content.decode('utf-8'))
+
+    def test_registration_changelist_displays_koha_name_and_email_without_local_member(self):
+        now = timezone.now()
+        sem = Seminar.objects.create(
+            title='Seminar Batch Lookup',
+            speaker='Pembicara',
+            date=now + real_timedelta(days=1),
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=1),
+        )
+        SeminarRegistration.objects.create(
+            seminar=sem,
+            member_id='TNS95550',
+            email='',
+            status='registered',
+        )
+
+        admin_user = User.objects.create_superuser(
+            username='admin_reg_list', email='admin_reg@ums.ac.id', password='pass'
+        )
+        self.client.force_login(admin_user)
+
+        koha_conn = MagicMock()
+        koha_cursor = MagicMock()
+        koha_cursor.fetchall.return_value = [
+            ('202695550', 'TNS95550', 'Ahmad', 'Fauzi', 'tns95550@ums.ac.id'),
+        ]
+        koha_conn.cursor.return_value.__enter__.return_value = koha_cursor
+
+        with patch('leaderboard.cert_utils.connections', {'koha': koha_conn}):
+            resp = self.client.get(reverse('admin:leaderboard_seminarregistration_changelist'))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertIn('Ahmad Fauzi', html)
+        self.assertIn('tns95550@ums.ac.id', html)
+        self.assertNotIn('Tidak Terdaftar', html)
+
+    def test_seminar_upload_edit_appends_new_nims_without_duplicate_points(self):
+        now = timezone.now()
+        sem = Seminar.objects.create(
+            title='Seminar Edit Manual',
+            speaker='Pembicara',
+            date=now + real_timedelta(days=1),
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=1),
+            points_attend=15,
+        )
+
+        koha_conn = MagicMock()
+        koha_cursor = MagicMock()
+        koha_cursor.fetchall.return_value = [
+            ('L200230010', 'l200230010', 'Andi', 'Wijaya', 'andi@ums.ac.id'),
+            ('L200230011', 'l200230011', 'Rina', 'Kusuma', 'rina@ums.ac.id'),
+        ]
+        koha_conn.cursor.return_value.__enter__.return_value = koha_cursor
+
+        with patch('leaderboard.cert_utils.connections', {'koha': koha_conn}), \
+             patch('django.core.cache.cache.clear'):
+            upload = SeminarUpload.objects.create(
+                seminar=sem,
+                target_status='attended',
+                manual_input='L200230010',
+            )
+            self.assertTrue(upload.processed)
+            self.assertEqual(SeminarRegistration.objects.filter(seminar=sem).count(), 1)
+            self.assertEqual(PointTransaction.objects.filter(cardnumber='L200230010').count(), 1)
+
+            # Edit the existing SeminarUpload row to add another NIM
+            upload.manual_input = 'L200230010\nL200230011'
+            upload.save()
+
+        self.assertEqual(SeminarRegistration.objects.filter(seminar=sem).count(), 2)
+        self.assertTrue(SeminarRegistration.objects.filter(seminar=sem, member_id='L200230011', status='attended').exists())
+        self.assertEqual(PointTransaction.objects.filter(cardnumber='L200230010').count(), 1)
+        self.assertEqual(PointTransaction.objects.filter(cardnumber='L200230011').count(), 1)
+
+    @override_settings(DEBUG=False)
+    def test_generated_certificate_pdf_served_when_debug_false(self):
+        from io import BytesIO
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        buf = BytesIO()
+        Image.new('RGB', (1200, 850), color='white').save(buf, format='PNG')
+        template_file = SimpleUploadedFile('cert_tpl.png', buf.getvalue(), content_type='image/png')
+
+        now = timezone.now()
+        sem = Seminar.objects.create(
+            title='Seminar Unduh PDF',
+            speaker='Pembicara',
+            event_mode='online',
+            meeting_url='https://zoom.us/j/123456789',
+            date=now + real_timedelta(days=1),
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=1),
+            cert_template=template_file,
+        )
+        reg = SeminarRegistration.objects.create(
+            seminar=sem,
+            member_id='MAM708',
+            email='mam708.real@ums.ac.id',
+            status='attended',
+        )
+
+        from leaderboard.cert_utils import generate_certificate_pdf
+        generate_certificate_pdf(reg, member_name='Mahasiswa Uji')
+        reg.refresh_from_db()
+        expected_media_url = reg.certificate_pdf.url
+
+        koha_conn = MagicMock()
+        koha_cursor = MagicMock()
+        koha_cursor.fetchone.return_value = ('Mahasiswa', 'Uji', 'mam708.koha@ums.ac.id')
+        koha_conn.cursor.return_value.__enter__.return_value = koha_cursor
+
+        with patch('leaderboard.cert_utils.connections', {'koha': koha_conn}):
+            # 1. Unverified session: URLs locked and direct PDF returns 403
+            locked_list = self.client.get('/api/seminar/list/?member_id=MAM708').json()
+            self.assertFalse(locked_list['identity_verified'])
+            locked_sem = next(s for s in locked_list['seminars'] if s['id'] == sem.id)
+            self.assertIsNone(locked_sem['certificate_url'])
+            self.assertIsNone(locked_sem['meeting_url'])
+            self.assertTrue(locked_sem['has_certificate_file'])
+            self.assertTrue(locked_sem['has_meeting_link_locked'])
+            self.assertEqual(self.client.get(expected_media_url).status_code, 403)
+
+            # 2. Wrong email rejected
+            bad_verify = self.client.post(
+                '/api/seminar/verify-owner/',
+                data=json.dumps({'member_id': 'MAM708', 'email': 'penipu@example.com'}),
+                content_type='application/json',
+            )
+            self.assertEqual(bad_verify.status_code, 403)
+
+            # 3. Matching Koha email unlocks session & serves PDF with DEBUG=False
+            ok_verify = self.client.post(
+                '/api/seminar/verify-owner/',
+                data=json.dumps({'member_id': 'MAM708', 'email': 'MAM708.KOHA@ums.ac.id'}),
+                content_type='application/json',
+            )
+            self.assertEqual(ok_verify.status_code, 200)
+
+            list_resp = self.client.get('/api/seminar/list/?member_id=MAM708')
+            self.assertEqual(list_resp.status_code, 200)
+            payload = list_resp.json()
+            self.assertTrue(payload['identity_verified'])
+            sem_row = next(s for s in payload['seminars'] if s['id'] == sem.id)
+            cert_url = sem_row['certificate_url']
+            self.assertEqual(cert_url, expected_media_url)
+            self.assertEqual(sem_row['meeting_url'], 'https://zoom.us/j/123456789')
+
+            pdf_resp = self.client.get(cert_url)
+            self.assertEqual(pdf_resp.status_code, 200)
+            self.assertEqual(pdf_resp['Content-Type'], 'application/pdf')
+            pdf_bytes = b''.join(pdf_resp.streaming_content) if getattr(pdf_resp, 'streaming', False) else pdf_resp.content
+            self.assertTrue(pdf_bytes.startswith(b'%PDF-'))
+
+            # 4. Authenticated owner user (CAS/login) automatically verified in fresh session
+            owner_client = self.client_class()
+            owner_user = User.objects.create_user(username='MAM708')
+            owner_client.force_login(owner_user)
+            auth_list = owner_client.get('/api/seminar/list/?member_id=MAM708').json()
+            self.assertTrue(auth_list['identity_verified'])
+            self.assertEqual(owner_client.get(expected_media_url).status_code, 200)
+
+        reg.certificate_pdf.delete(save=False)
+        sem.cert_template.delete(save=False)
+
+    def test_manual_email_override_in_admin_and_seminar_api(self):
+        buf = BytesIO()
+        Image.new('RGB', (400, 250), color=(255, 255, 255)).save(buf, format='PNG')
+        tpl = SimpleUploadedFile('cert_tpl_edit.png', buf.getvalue(), content_type='image/png')
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media, EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'):
+                now = timezone.now()
+                sem = Seminar.objects.create(
+                    title='Seminar Edit Email',
+                    speaker='Pembicara',
+                    date=now + real_timedelta(days=1),
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                    cert_template=tpl,
+                )
+                reg = SeminarRegistration.objects.create(
+                    seminar=sem,
+                    member_id='L200230077',
+                    email='mati.koha@student.ums.ac.id',
+                    status='attended',
+                    attended_at=now,
+                )
+
+                koha_conn = MagicMock()
+                koha_cursor = MagicMock()
+                koha_cursor.fetchone.return_value = ('Dewi', 'Lestari', 'mati.koha@student.ums.ac.id')
+                koha_cursor.fetchall.return_value = [
+                    ('L200230077', 'l200230077', 'Dewi', 'Lestari', 'mati.koha@student.ums.ac.id'),
+                ]
+                koha_conn.cursor.return_value.__enter__.return_value = koha_cursor
+
+                admin_user = User.objects.create_superuser(
+                    username='admin_email_edit', email='admin_ee@ums.ac.id', password='pass'
+                )
+
+                with patch('leaderboard.cert_utils.connections', {'koha': koha_conn}):
+                    # 1. Unverified public client cannot edit email
+                    unauth_edit = self.client.post(
+                        '/api/seminar/update-email/',
+                        data=json.dumps({'member_id': 'L200230077', 'email': 'aktif.baru@gmail.com'}),
+                        content_type='application/json',
+                    )
+                    self.assertEqual(unauth_edit.status_code, 403)
+
+                    # 2. Admin edits email via SeminarRegistration change form
+                    admin_client = self.client_class()
+                    admin_client.force_login(admin_user)
+                    change_url = reverse('admin:leaderboard_seminarregistration_change', args=[reg.pk])
+                    resp_edit = admin_client.post(change_url, {
+                        'seminar': sem.pk,
+                        'member_id': 'L200230077',
+                        'email': 'dewi.aktif@gmail.com',
+                        'status': 'attended',
+                    })
+                    self.assertEqual(resp_edit.status_code, 302)
+                    reg.refresh_from_db()
+                    self.assertTrue(reg.email_manual)
+                    self.assertEqual(reg.email, 'dewi.aktif@gmail.com')
+
+                    # 3. Changelist shows edited email with Manual badge and Edit link
+                    reg_list = admin_client.get(reverse('admin:leaderboard_seminarregistration_changelist'))
+                    self.assertEqual(reg_list.status_code, 200)
+                    reg_html = reg_list.content.decode('utf-8')
+                    self.assertIn('dewi.aktif@gmail.com', reg_html)
+                    self.assertIn('Manual', reg_html)
+                    self.assertIn('#id_email', reg_html)
+
+                    # 4. Sending certificate delivers to edited manual email instead of inactive Koha email
+                    send_url = reverse('admin:send_seminar_certificates', args=[sem.pk])
+                    admin_client.get(send_url, follow=True)
+                    self.assertEqual(len(mail.outbox), 1)
+                    self.assertEqual(mail.outbox[0].to, ['dewi.aktif@gmail.com'])
+
+                    # 5. Verified student on /seminar/ can also update email via API
+                    verify_resp = self.client.post(
+                        '/api/seminar/verify-owner/',
+                        data=json.dumps({'member_id': 'L200230077', 'email': 'dewi.aktif@gmail.com'}),
+                        content_type='application/json',
+                    )
+                    self.assertEqual(verify_resp.status_code, 200)
+                    api_edit = self.client.post(
+                        '/api/seminar/update-email/',
+                        data=json.dumps({'member_id': 'L200230077', 'email': 'dewi.cadangan@gmail.com'}),
+                        content_type='application/json',
+                    )
+                    self.assertEqual(api_edit.status_code, 200)
+                    reg.refresh_from_db()
+                    self.assertEqual(reg.email, 'dewi.cadangan@gmail.com')
+                    self.assertTrue(reg.email_manual)
+
+                    list_after = self.client.get('/api/seminar/list/?member_id=L200230077').json()
+                    self.assertEqual(list_after['member']['email'], 'dewi.cadangan@gmail.com')
+
+                reg.certificate_pdf.delete(save=False)
+
+    def test_student_registration_allows_replacing_koha_default_email(self):
+        with override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'):
+            Member.objects.create(
+                member_id='L200230088',
+                name='Rudi Hartono',
+                email='rudi.lama@student.ums.ac.id',
+            )
+            now = timezone.now()
+            sem = Seminar.objects.create(
+                title='Seminar Ganti Email Saat Daftar',
+                speaker='Pembicara',
+                date=now + real_timedelta(days=2),
+                registration_open=now - real_timedelta(days=1),
+                registration_close=now + real_timedelta(days=1),
+            )
+
+            koha_conn = MagicMock()
+            koha_cursor = MagicMock()
+            koha_cursor.fetchone.return_value = ('Rudi', 'Hartono', 'rudi.lama@student.ums.ac.id')
+            koha_conn.cursor.return_value.__enter__.return_value = koha_cursor
+
+            with patch('leaderboard.cert_utils.connections', {'koha': koha_conn}), \
+                 patch('leaderboard.views.cache.clear'):
+                lookup_resp = self.client.get('/api/seminar/lookup-email/?member_id=L200230088')
+                self.assertEqual(lookup_resp.status_code, 200)
+                self.assertEqual(lookup_resp.json()['email'], 'rudi.lama@student.ums.ac.id')
+
+                reg_resp = self.client.post(
+                    '/api/seminar/register/',
+                    data=json.dumps({
+                        'member_id': 'L200230088',
+                        'email': 'rudi.baru.aktif@gmail.com',
+                        'seminar_id': sem.id,
+                    }),
+                    content_type='application/json',
+                )
+                self.assertEqual(reg_resp.status_code, 200)
+
+                reg = SeminarRegistration.objects.get(seminar=sem, member_id='L200230088')
+                self.assertEqual(reg.email, 'rudi.baru.aktif@gmail.com')
+                self.assertTrue(reg.email_manual)
+                self.assertEqual(len(mail.outbox), 1)
+                self.assertEqual(mail.outbox[0].to, ['rudi.baru.aktif@gmail.com'])
 

@@ -6,8 +6,8 @@ from django.contrib.auth import views as auth_views
 import django_cas_ng.views as cas_views
 
 from leaderboard.cas_views import CASLogoutView
+from leaderboard.views import serve_protected_media
 
-from django.views.static import serve
 from django.views.generic.base import RedirectView
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.urls import re_path
@@ -37,6 +37,6 @@ urlpatterns = [
     # ── App ──
     path('', include('leaderboard.urls')),
 
-    # ── Media files ──
-    re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
+    # ── Media files (certificate PDFs protected by NIM verification or staff login) ──
+    re_path(r'^media/(?P<path>.*)$', serve_protected_media),
 ]

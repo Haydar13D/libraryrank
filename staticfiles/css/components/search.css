@@ -116,3 +116,27 @@
   color: var(--muted);
   text-transform: uppercase;
 }
+
+@media (max-width: 768px) {
+  .hero-search-input {
+    padding-right: 14px;
+    font-size: 1rem;
+  }
+  .arena-kbd {
+    display: none;
+  }
+  .hero-search-dropdown {
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .search-result-quick {
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .search-result-quick .quick-name {
+    font-size: 0.84rem;
+  }
+}

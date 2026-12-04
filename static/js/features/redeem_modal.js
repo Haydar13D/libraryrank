@@ -244,7 +244,7 @@ export function renderRewardsCatalogGrid(rewards, userXP, { wrapperStyle = 'marg
         ` : ''}
       </div>
 
-      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px;">
+      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap:12px;">
         ${rewards.map((r) => {
           const rewardNameSafe = escapeHtml(r.name || '');
           const rewardImgSafe = escapeHtml(r.image_url || '');

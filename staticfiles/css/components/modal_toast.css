@@ -166,7 +166,7 @@
 
 .guide-levels-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
   gap: 10px;
 }
 
@@ -197,11 +197,37 @@
 
 @media (max-width: 640px) {
   .modal-overlay {
-    padding: 12px;
+    padding: 10px;
   }
   .modal-overlay > div {
-    padding: 22px 16px;
+    padding: 20px 16px;
     max-height: 92vh;
     overflow-y: auto;
+  }
+  .modal-close-btn,
+  .modal-close,
+  .sem-modal-close {
+    top: 14px;
+    right: 14px;
+    width: 38px;
+    height: 38px;
+  }
+  .sem-modal-title {
+    font-size: 1.02rem;
+  }
+  .sem-form-input {
+    font-size: 1rem;
+    min-height: 44px;
+  }
+  .sem-modal-submit {
+    min-height: 46px;
+  }
+  .toast-wrap,
+  .toast {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    padding: 10px 14px;
+    max-width: calc(100vw - 24px);
   }
 }

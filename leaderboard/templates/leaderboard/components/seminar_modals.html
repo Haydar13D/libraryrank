@@ -24,11 +24,10 @@
       </div>
 
       <div>
-        <label class="sem-form-label">Email Terdaftar (Koha / UMS)</label>
+        <label class="sem-form-label">Email Aktif / Pengiriman E-Sertifikat</label>
         <input type="email" id="regEmail" required placeholder="nama@student.ums.ac.id" class="sem-form-input" autocomplete="off">
         <span class="sem-modal-hint">
-          Email resmi terdaftar di database perpustakaan otomatis dicocokkan untuk verifikasi pendaftaran &amp;
-          pengiriman file e-sertifikat PDF.
+          Diisi otomatis dari email default Koha Anda jika tersedia. Jika email tersebut sudah tidak aktif, ganti langsung dengan email aktif Anda sendiri.
         </span>
       </div>
 
@@ -65,7 +64,7 @@
 
       <div>
         <label class="sem-form-label">Kode Kehadiran (Diberikan Saat Acara)</label>
-        <input type="text" id="quickClaimCode" required placeholder="KODE-XXXX" maxlength="25"
+        <input type="text" id="quickClaimCode" required placeholder="cth: K7M9P2" maxlength="25"
           class="sem-form-input sem-code-input" autocomplete="off">
         <span class="sem-modal-hint">
           Masukkan kode presensi yang diumumkan oleh panitia di akhir sesi acara.
@@ -75,6 +74,83 @@
       <button type="submit" id="btnSubmitQuickClaim" class="sem-btn-primary sem-modal-submit">
         {% ui_icon 'check' 16 '2.5' %}
         <span id="quickClaimBtnText">Klaim Kehadiran &amp; Dapatkan Poin XP</span>
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- OWNER EMAIL VERIFICATION MODAL -->
+<div class="modal-overlay" id="seminarVerifyOverlay">
+  <div class="sem-modal-box sem-modal-box--sm">
+    <button type="button" id="btnCloseVerifyModal" class="sem-modal-close" aria-label="Tutup">
+      {% ui_icon 'close' 16 2 %}
+    </button>
+
+    <div class="sem-modal-head">
+      <div class="sem-modal-badge">
+        {% ui_icon 'lock' 14 '2.5' %}
+      </div>
+      <h3 class="sem-modal-title">Verifikasi Pemilik NIM</h3>
+    </div>
+
+    <p id="verifyModalSeminarTitle" class="sem-modal-desc">
+      Cocokkan email resmi Koha / pendaftaran Anda untuk membuka akses E-Sertifikat dan link pertemuan.
+    </p>
+
+    <form id="verifyOwnerForm" class="sem-modal-form">
+      <div>
+        <label class="sem-form-label">NIM / UNIID</label>
+        <input type="text" id="verifyNim" required readonly class="sem-form-input" autocomplete="off">
+      </div>
+
+      <div>
+        <label class="sem-form-label">Email Terdaftar (Koha / Pendaftaran)</label>
+        <input type="email" id="verifyEmail" required placeholder="nama@student.ums.ac.id" class="sem-form-input" autocomplete="email">
+        <span class="sem-modal-hint">
+          Verifikasi hanya dilakukan sekali per sesi browser selama Anda belum berganti NIM.
+        </span>
+      </div>
+
+      <button type="submit" id="btnSubmitVerifyOwner" class="sem-btn-primary sem-modal-submit">
+        {% ui_icon 'check' 16 '2.5' %}
+        <span>Verifikasi &amp; Buka Akses</span>
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- EDIT SEMINAR EMAIL MODAL (VERIFIED PARTICIPANT) -->
+<div class="modal-overlay" id="seminarEditEmailOverlay">
+  <div class="sem-modal-box sem-modal-box--sm">
+    <button type="button" id="btnCloseEditEmailModal" class="sem-modal-close" aria-label="Tutup">
+      {% ui_icon 'close' 16 2 %}
+    </button>
+
+    <div class="sem-modal-head">
+      <div class="sem-modal-badge">
+        {% ui_icon 'edit' 14 '2.5' %}
+      </div>
+      <h3 class="sem-modal-title">Ganti Email Seminar</h3>
+    </div>
+
+    <p class="sem-modal-desc">
+      Gunakan fitur ini jika email Koha sebelumnya sudah tidak aktif agar pengiriman E-Sertifikat selanjutnya masuk ke email baru.
+    </p>
+
+    <form id="editSeminarEmailForm" class="sem-modal-form">
+      <div>
+        <label class="sem-form-label">NIM / UNIID</label>
+        <input type="text" id="editEmailNim" required readonly class="sem-form-input" autocomplete="off">
+      </div>
+
+      <div>
+        <label class="sem-form-label">Email Aktif Baru</label>
+        <input type="email" id="editEmailInput" required placeholder="nama@email-aktif.ac.id" class="sem-form-input" autocomplete="email">
+      </div>
+
+      <button type="submit" id="btnSubmitEditEmail" class="sem-btn-primary sem-modal-submit">
+        {% ui_icon 'check' 16 '2.5' %}
+        <span>Simpan Email Baru</span>
       </button>
     </form>
   </div>

@@ -1,0 +1,681 @@
+/* Leaderboard tabs, top nominations, stepped podium, tabular rankings, sub-ranks, and books */
+
+.tab-nav {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  justify-content: flex-start;
+  width: auto;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-btn {
+  flex-shrink: 0;
+  padding: 7px 13px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.tab-btn:hover {
+  color: var(--text);
+  background: var(--surface2);
+}
+
+.tab-btn.active {
+  background: #2F3185;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .tab-btn.active {
+  background: #4338CA;
+  color: #FFFFFF;
+}
+
+/* Top 3 Nominations Bento */
+.nominations-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 28px;
+}
+
+.nom-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.12s ease;
+}
+
+.nom-card:hover {
+  border-color: var(--border-active);
+}
+
+.nom-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.nom-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nom-card-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nom-avatar-big {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 1rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: var(--surface2);
+}
+
+.nom-avatar-big img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.nom-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.nom-winner {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nom-detail {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nom-xp-tag {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+}
+
+/* Engineered Stepped Podium */
+.podium-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr 1fr;
+  align-items: end;
+  gap: 10px;
+  margin: 16px auto 28px;
+  max-width: 680px;
+}
+
+.podium-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.podium-item:hover {
+  transform: translateY(-3px);
+}
+
+.podium-item.second {
+  order: 1;
+}
+
+.podium-item.first {
+  order: 2;
+  z-index: 2;
+}
+
+.podium-item.third {
+  order: 3;
+}
+
+.podium-avatar-wrap {
+  position: relative;
+  margin-bottom: 8px;
+}
+
+.podium-crown {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.podium-avatar {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 1.1rem;
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+}
+
+.podium-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.podium-item.first .podium-avatar {
+  width: 64px;
+  height: 64px;
+  font-size: 1.35rem;
+  border-color: var(--gold);
+}
+
+.podium-name {
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.podium-dept {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-bottom: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.podium-base {
+  width: 100%;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  border: 1px solid var(--border);
+  border-bottom: none;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 8px;
+  transition: border-color 0.12s ease;
+}
+
+.podium-item:hover .podium-base {
+  border-color: var(--border-active);
+}
+
+.podium-item.first .podium-base {
+  height: 180px;
+  border-color: rgba(245, 158, 11, 0.4);
+  background: linear-gradient(180deg, var(--gold-bg) 0%, var(--surface) 100%);
+}
+
+.podium-item.second .podium-base {
+  height: 140px;
+  border-color: rgba(148, 163, 184, 0.3);
+  background: linear-gradient(180deg, var(--silver-bg) 0%, var(--surface) 100%);
+}
+
+.podium-item.third .podium-base {
+  height: 110px;
+  border-color: rgba(180, 83, 9, 0.3);
+  background: linear-gradient(180deg, var(--bronze-bg) 0%, var(--surface) 100%);
+}
+
+.podium-rank-badge {
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.podium-xp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 3px 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tabular Leaderboard List */
+.leaderboard-list-header {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 2.2fr) minmax(0, 1.4fr) minmax(70px, auto);
+  gap: 12px;
+  padding: 8px 14px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+}
+
+.leaderboard-list-header .lb-col-score-head {
+  text-align: right;
+}
+
+.leaderboard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.lb-item {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  display: grid;
+  grid-template-columns: 46px minmax(0, 2.2fr) minmax(0, 1.4fr) minmax(70px, auto);
+  gap: 12px;
+  align-items: center;
+  transition: background 0.1s ease, border-color 0.1s ease;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.lb-item:hover {
+  background: var(--surface2);
+  border-color: var(--border-active);
+}
+
+.lb-col-rank {
+  font-weight: 800;
+  font-size: 0.88rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.lb-col-rank.top1 {
+  color: var(--gold);
+}
+
+.lb-col-rank.top2 {
+  color: var(--silver);
+}
+
+.lb-col-rank.top3 {
+  color: var(--bronze);
+}
+
+.lb-col-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.lb-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-xs);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.8rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: var(--surface2);
+}
+
+.lb-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lb-info {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lb-name {
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.lb-sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.lb-sub-dept {
+  display: none;
+  color: var(--text-secondary);
+}
+
+.lb-col-dept {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.lb-col-score {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  flex-shrink: 0;
+  justify-self: end;
+}
+
+/* Sub-ranking 3-column grid & Books */
+.sub-rank-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+}
+
+.sub-rank-grid--wide {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+
+.sub-rank-grid .section-card {
+  margin-bottom: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sub-rank-grid .lb-item {
+  grid-template-columns: 36px minmax(0, 1fr) auto !important;
+  gap: 10px !important;
+  padding: 8px 12px !important;
+}
+
+.sub-rank-grid .lb-col-rank {
+  justify-content: center;
+  font-size: 0.82rem;
+}
+
+.sub-rank-grid .lb-col-dept {
+  display: none !important;
+}
+
+.sub-rank-grid .lb-sub-dept {
+  display: inline;
+}
+
+.sub-rank-grid .lb-col-score {
+  padding-left: 8px;
+  min-width: 40px;
+}
+
+.book-item,
+.fac-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.book-item:last-child,
+.fac-row:last-child {
+  border-bottom: none;
+}
+
+.book-rank {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--muted);
+  width: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.book-info,
+.fac-name-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.book-title {
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.book-author {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.book-bar-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.book-bar-track,
+.fac-bar-track {
+  width: 110px;
+  height: 6px;
+  background: var(--surface2);
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.book-bar-fill,
+.fac-bar-fill {
+  height: 100%;
+  background: var(--primary);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+.book-count,
+.fac-count {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  min-width: 36px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .nominations-grid {
+    grid-template-columns: 1fr;
+  }
+  .leaderboard-list-header,
+  .lb-item {
+    grid-template-columns: 40px minmax(0, 1.8fr) minmax(0, 1.2fr) auto;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .tab-nav {
+    width: 100%;
+  }
+  .tab-btn {
+    min-height: 36px;
+    padding: 7px 12px;
+  }
+  .podium-wrap {
+    gap: 6px;
+    margin: 14px auto 20px;
+  }
+  .podium-avatar {
+    width: 44px;
+    height: 44px;
+    font-size: 0.95rem;
+  }
+  .podium-item.first .podium-avatar {
+    width: 54px;
+    height: 54px;
+    font-size: 1.15rem;
+  }
+  .podium-name {
+    font-size: 0.78rem;
+  }
+  .podium-dept {
+    font-size: 0.68rem;
+    margin-bottom: 6px;
+  }
+  .podium-base {
+    padding: 10px 6px;
+    gap: 6px;
+  }
+  .podium-item.first .podium-base {
+    height: 140px;
+  }
+  .podium-item.second .podium-base {
+    height: 112px;
+  }
+  .podium-item.third .podium-base {
+    height: 90px;
+  }
+  .podium-xp-pill {
+    font-size: 0.72rem;
+    padding: 3px 6px;
+  }
+  .book-bar-track,
+  .fac-bar-track {
+    width: 64px;
+  }
+  .book-bar-wrap {
+    gap: 6px;
+  }
+  .book-count,
+  .fac-count {
+    min-width: 28px;
+    font-size: 0.78rem;
+  }
+  .leaderboard-list-header,
+  .lb-item {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .leaderboard-list-header {
+    padding: 6px 10px;
+  }
+  .leaderboard-list-header > div:nth-child(3) {
+    display: none;
+  }
+  .lb-item {
+    padding: 8px 10px;
+  }
+  .lb-col-dept {
+    display: none;
+  }
+  .lb-sub-dept {
+    display: inline;
+  }
+}
+
+@media (max-width: 480px) {
+  .podium-item.first .podium-base {
+    height: 124px;
+  }
+  .podium-item.second .podium-base {
+    height: 100px;
+  }
+  .podium-item.third .podium-base {
+    height: 82px;
+  }
+  .book-bar-track,
+  .fac-bar-track {
+    width: 48px;
+  }
+}

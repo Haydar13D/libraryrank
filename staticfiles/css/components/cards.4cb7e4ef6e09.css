@@ -1,0 +1,513 @@
+/* Left-rail Personal Wallet Card, Quick Merch Card, and Visual Merch Carousel */
+
+.arena-wallet-card {
+  background: #2F3185;
+  color: #FFFFFF;
+  border-radius: 16px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border: 1px solid #23256B;
+  box-shadow: 0 6px 20px rgba(47, 49, 133, 0.14);
+}
+
+[data-theme="dark"] .arena-wallet-card {
+  background: #11131C;
+  border-color: #23283B;
+  box-shadow: none;
+}
+
+.wallet-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wallet-user-info {
+  min-width: 0;
+}
+
+.wallet-user-name {
+  font-family: var(--font-heading);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #FFFFFF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wallet-user-meta {
+  font-size: 0.75rem;
+  color: #C7D2FE;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-theme="dark"] .wallet-user-meta {
+  color: #94A3B8;
+}
+
+.wallet-rank-pill {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: #23256B;
+  color: #FDE68A;
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .wallet-rank-pill {
+  background: #1E223A;
+  border: 1px solid #3730A3;
+  color: #A5B4FC;
+}
+
+.wallet-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wallet-metric-box {
+  background: #23256B;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+[data-theme="dark"] .wallet-metric-box {
+  background: #161A29;
+  border: 1px solid #262C45;
+}
+
+[data-theme="dark"] .wallet-metric-box--gold {
+  background: #191714;
+  border-color: #523916;
+}
+
+.wallet-metric-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #C7D2FE;
+}
+
+.wallet-metric-box--gold .wallet-metric-label {
+  color: #FDE68A;
+}
+
+[data-theme="dark"] .wallet-metric-label {
+  color: #94A3B8;
+}
+
+.wallet-metric-val {
+  font-family: var(--font-heading);
+  font-size: 1.45rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  color: #FFFFFF;
+}
+
+[data-theme="dark"] .wallet-metric-val {
+  color: #A5B4FC;
+}
+
+.wallet-metric-val--gold {
+  color: #FDE68A !important;
+}
+
+[data-theme="dark"] .wallet-metric-val--gold {
+  color: #FBBF24 !important;
+}
+
+.wallet-metric-note {
+  font-size: 0.68rem;
+  color: #C7D2FE;
+}
+
+[data-theme="dark"] .wallet-metric-note {
+  color: #94A3B8;
+}
+
+.wallet-actions-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wallet-actions-row > :only-child {
+  grid-column: 1 / -1;
+}
+
+.wallet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
+}
+
+.wallet-btn:hover {
+  transform: translateY(-1px);
+}
+
+.wallet-btn--ghost {
+  background: #23256B;
+  color: #FFFFFF;
+}
+
+.wallet-btn--ghost:hover {
+  background: #1D1F5A;
+}
+
+[data-theme="dark"] .wallet-btn--ghost {
+  background: #1A1E2E;
+  border-color: #2E354D;
+  color: #E2E8F0;
+}
+
+.wallet-btn--primary {
+  background: #FFFFFF;
+  color: #2F3185;
+}
+
+.wallet-btn--primary:hover {
+  background: #F3F4F6;
+}
+
+[data-theme="dark"] .wallet-btn--primary {
+  background: #4338CA;
+  color: #FFFFFF;
+}
+
+[data-theme="dark"] .wallet-btn--primary:hover {
+  background: #4F46E5;
+}
+
+.wallet-guest-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.wallet-guest-title {
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #FFFFFF;
+}
+
+.wallet-guest-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: #E0E7FF;
+}
+
+[data-theme="dark"] .wallet-guest-desc {
+  color: #94A3B8;
+}
+
+/* Quick Merch Card & Catalog Carousel */
+.arena-merch-card,
+.arena-catalog-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.arena-catalog-card {
+  gap: 12px;
+}
+
+.arena-merch-head,
+.arena-catalog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.arena-merch-title {
+  font-family: var(--font-heading);
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.arena-catalog-title-wrap .arena-merch-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arena-merch-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.arena-merch-all:hover {
+  text-decoration: underline;
+}
+
+.arena-merch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arena-merch-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
+}
+
+.arena-merch-item:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.arena-merch-item-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.arena-merch-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arena-merch-stock {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.arena-merch-price {
+  flex-shrink: 0;
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #047857;
+}
+
+[data-theme="dark"] .arena-merch-price {
+  color: #34D399;
+}
+
+.arena-merch-empty {
+  width: 100%;
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+  padding: 12px 0;
+}
+
+.arena-catalog-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arena-carousel-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+}
+
+.arena-carousel-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--surface);
+}
+
+.arena-carousel-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.arena-catalog-track {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.arena-catalog-track::-webkit-scrollbar {
+  display: none;
+}
+
+.merch-slide {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, transform 0.12s ease;
+  display: flex;
+  flex-direction: column;
+}
+
+.merch-slide:hover {
+  border-color: var(--border-active);
+  background: var(--surface3);
+  transform: translateY(-2px);
+}
+
+.arena-catalog-slide {
+  flex: 0 0 calc(50% - 5px);
+  min-width: calc(50% - 5px);
+  scroll-snap-align: start;
+  padding: 10px;
+  border-radius: 12px;
+}
+
+.merch-img-wrap {
+  width: 100%;
+  height: 96px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.merch-img-wrap img {
+  max-width: 88%;
+  max-height: 88%;
+  object-fit: contain;
+}
+
+.merch-title {
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: var(--text);
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.merch-cost {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.merch-stock {
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+@media (max-width: 1024px) {
+  .arena-catalog-slide {
+    flex: 0 0 180px;
+    min-width: 180px;
+  }
+}
+
+@media (max-width: 640px) {
+  .arena-wallet-card,
+  .arena-merch-card,
+  .arena-catalog-card {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .arena-merch-item {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+  .arena-carousel-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .arena-catalog-slide {
+    flex: 0 0 160px;
+    min-width: 160px;
+  }
+}
+
+@media (max-width: 480px) {
+  .wallet-metrics-grid {
+    gap: 8px;
+  }
+  .wallet-metric-box {
+    padding: 10px 12px;
+  }
+  .wallet-metric-val {
+    font-size: 1.25rem;
+  }
+  .wallet-actions-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .wallet-btn {
+    min-height: 42px;
+    height: auto;
+    padding: 10px 14px;
+  }
+  .arena-catalog-slide {
+    flex: 0 0 148px;
+    min-width: 148px;
+  }
+}

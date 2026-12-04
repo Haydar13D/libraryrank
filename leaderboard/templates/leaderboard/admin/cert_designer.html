@@ -5,35 +5,35 @@
 <div id="cert-designer-container" class="cert-card">
     <div class="cert-card-head">
         <div class="cert-card-brand">
-            <span class="cert-brand-icon">{% ui_icon 'palette' 18 2 %}</span>
+            <span class="cert-brand-icon">{% ui_icon 'sliders' 17 2 %}</span>
             <div>
-                <strong class="cert-brand-title">Visual Designer E-Sertifikat</strong>
-                <span class="cert-brand-sub">Atur posisi teks secara visual pada kanvas desain</span>
+                <strong class="cert-brand-title">Desainer Posisi E-Sertifikat</strong>
+                <span class="cert-brand-sub">Geser teks pada kanvas untuk mengatur koordinat X (%) dan Y (px)</span>
             </div>
         </div>
         <div class="cert-card-actions">
             <button type="button" id="btn-open-fullscreen-modal" class="cert-btn-fullscreen">
-                {% ui_icon 'maximize' 15 '2.2' %}
-                Buka Fullscreen Editor
+                {% ui_icon 'maximize' 14 '2.2' %}
+                Buka Studio Kanvas
             </button>
         </div>
     </div>
 
     <div id="cert-empty-msg" class="cert-empty" style="display: {% if img_url %}none{% else %}block{% endif %};">
-        <div class="cert-empty-icon">{% ui_icon 'file_text' 34 '1.8' %}</div>
-        <strong>Belum ada template gambar sertifikat yang dimuat.</strong><br>
-        <span class="cert-empty-sub">Pilih file di input <code>Cert template</code> di atas atau simpan form terlebih dahulu.</span>
+        <div class="cert-empty-icon">{% ui_icon 'file_text' 30 '1.8' %}</div>
+        <strong>Belum ada template sertifikat.</strong>
+        <p class="cert-empty-sub">Pilih gambar di input <code>Cert template</code> di atas atau simpan seminar untuk mulai mengatur posisi teks.</p>
     </div>
 
-    <div id="cert-inline-stage-wrapper" class="cert-stage-inline" style="display: {% if img_url %}block{% else %}none{% endif %};" title="Klik untuk membuka Fullscreen Editor">
+    <div id="cert-inline-stage-wrapper" class="cert-stage-inline" style="display: {% if img_url %}block{% else %}none{% endif %};" title="Geser teks atau klik kanvas untuk Fullscreen Studio">
         <div class="cert-guide-line"></div>
-        <img id="cert-inline-stage-img" src="{{ img_url }}" class="cert-stage-img-inline" alt="Certificate Template Preview" />
+        <img id="cert-inline-stage-img" src="{{ img_url }}" class="cert-stage-img-inline" alt="Preview Template Sertifikat" />
 
         <div id="cert-inline-el-number" class="cert-drag-layer cert-drag-layer--number">
             <div class="cert-chip-number-inline">
                 <span class="cert-chip-label">{% ui_icon 'tag' 11 2 %} NOMOR:</span>
                 <span class="cert-val-number">UMS/LIB-SEM/2026/001</span>
-                <span class="cert-badge-number-y cert-badge-y-num">Y: 320px</span>
+                <span class="cert-badge-xy cert-badge-number-xy">50% · 320px</span>
             </div>
         </div>
 
@@ -41,9 +41,8 @@
             <div class="cert-box-name-inline">
                 <div class="cert-val-name cert-val-name-base">MUHAMMAD FULAN AL-FARISI</div>
                 <div class="cert-tag-name-inline">
-                    {% ui_icon 'user' 10 2 %}
                     <span>NAMA</span>
-                    <span class="cert-badge-name-y">560px</span>
+                    <span class="cert-badge-name-xy">50% · 560px</span>
                 </div>
             </div>
         </div>
@@ -52,9 +51,8 @@
             <div class="cert-box-nim-inline">
                 <div class="cert-val-nim cert-val-nim-inline">NIM: L200210001</div>
                 <div class="cert-tag-nim-inline">
-                    {% ui_icon 'calendar' 9 2 %}
                     <span>NIM</span>
-                    <span class="cert-badge-nim-y">630px</span>
+                    <span class="cert-badge-nim-xy">50% · 630px</span>
                 </div>
             </div>
         </div>
@@ -63,10 +61,10 @@
     <div class="cert-statusbar">
         <div>Resolusi Asli: <strong class="cert-nat-res-txt cert-nat-res-inline">Memuat...</strong></div>
         <div class="cert-card-actions">
-            <span id="btn-open-fullscreen-text" class="cert-open-link">
-                {% ui_icon 'search' 12 2 %}
-                Klik Kanvas untuk Fullscreen Studio
-            </span>
+            <button type="button" id="btn-open-fullscreen-text" class="cert-open-link">
+                {% ui_icon 'maximize' 12 2 %}
+                Buka Studio Fullscreen
+            </button>
         </div>
     </div>
 </div>
@@ -75,23 +73,20 @@
 <div id="cert-fullscreen-modal" class="cert-modal">
     <div class="cert-modal-header">
         <div class="cert-modal-brand">
-            <div class="cert-modal-logo">{% ui_icon 'palette' 20 2 %}</div>
+            <div class="cert-modal-logo">{% ui_icon 'sliders' 18 2 %}</div>
             <div>
-                <h3 class="cert-modal-title">
-                    Studio Desain E-Sertifikat
-                    <span class="cert-modal-badge">Fullscreen Mode</span>
-                </h3>
-                <span class="cert-modal-sub">Geser teks langsung pada sertifikat atau atur melalui panel kontrol di kanan</span>
+                <h3 class="cert-modal-title">Studio Posisi E-Sertifikat</h3>
+                <span class="cert-modal-sub">Geser teks secara bebas (horizontal X &amp; vertikal Y) pada kanvas</span>
             </div>
         </div>
 
         <div class="cert-modal-actions">
             <div class="cert-res-pill">Resolusi: <strong class="cert-nat-res-txt">-</strong></div>
             <button type="button" id="btn-close-modal-apply" class="cert-btn-apply">
-                {% ui_icon 'check' 16 '2.5' %}
+                {% ui_icon 'check' 15 '2.4' %}
                 Terapkan &amp; Selesai
             </button>
-            <button type="button" id="btn-close-modal-x" class="cert-btn-close-x" title="Tutup (ESC)">
+            <button type="button" id="btn-close-modal-x" class="cert-btn-close-x" title="Tutup (ESC)" aria-label="Tutup Studio">
                 {% ui_icon 'close' 16 2 %}
             </button>
         </div>
@@ -101,13 +96,16 @@
         <div id="modal-canvas-viewport" class="cert-canvas-viewport">
             <div id="cert-modal-stage-wrapper" class="cert-stage-modal">
                 <div class="cert-guide-line cert-guide-line--modal"></div>
-                <img id="cert-modal-stage-img" src="{{ img_url }}" class="cert-stage-img-modal" alt="Certificate Canvas" />
+                <img id="cert-modal-stage-img" src="{{ img_url }}" class="cert-stage-img-modal" alt="Kanvas Sertifikat" style="display: {% if img_url %}block{% else %}none{% endif %};" />
+                <div id="cert-modal-blank-sheet" class="cert-blank-sheet" style="display: {% if img_url %}none{% else %}flex{% endif %};">
+                    <span class="cert-blank-sheet-note">Pratinjau Kanvas 16:9 (1920 × 1080 px) &middot; Unggah gambar template untuk melihat latar sertifikat asli</span>
+                </div>
 
                 <div id="cert-modal-el-number" class="cert-drag-layer cert-drag-layer--number">
                     <div class="cert-chip-number-modal">
                         <span class="cert-chip-num-prefix">{% ui_icon 'tag' 12 2 %} NOMOR:</span>
                         <span class="cert-val-number">UMS/LIB-SEM/2026/001</span>
-                        <span class="cert-badge-number-y cert-badge-y-num-modal">Y: 320px</span>
+                        <span class="cert-badge-xy cert-badge-number-xy cert-badge-y-num-modal">50% · 320px</span>
                     </div>
                 </div>
 
@@ -115,9 +113,8 @@
                     <div class="cert-box-name-modal">
                         <div class="cert-val-name cert-val-name-base">MUHAMMAD FULAN AL-FARISI</div>
                         <div class="cert-tag-name-modal">
-                            {% ui_icon 'user' 12 2 %}
                             <span>NAMA</span>
-                            <span class="cert-badge-name-y">560px</span>
+                            <span class="cert-badge-name-xy">50% · 560px</span>
                         </div>
                     </div>
                 </div>
@@ -126,9 +123,8 @@
                     <div class="cert-box-nim-modal">
                         <div class="cert-val-nim cert-val-nim-modal">NIM: L200210001</div>
                         <div class="cert-tag-nim-modal">
-                            {% ui_icon 'calendar' 10 2 %}
                             <span>NIM</span>
-                            <span class="cert-badge-nim-y">630px</span>
+                            <span class="cert-badge-nim-xy">50% · 630px</span>
                         </div>
                     </div>
                 </div>
@@ -138,10 +134,10 @@
         <div class="cert-sidebar">
             <div class="cert-sidebar-head">
                 <h4>
-                    {% ui_icon 'sliders' 16 2 '#38bdf8' %}
-                    Panel Pengaturan Teks
+                    {% ui_icon 'sliders' 15 2 '#38bdf8' %}
+                    Kontrol Koordinat &amp; Gaya
                 </h4>
-                <p>Perubahan langsung tersimpan ke form seminar</p>
+                <p>Perubahan tersinkron langsung ke form Seminar</p>
             </div>
 
             <div class="cert-panel-section">
@@ -149,11 +145,22 @@
                     <strong class="cert-panel-section-title cert-panel-section-title--green">
                         {% ui_icon 'user' 14 2 %} Nama Peserta
                     </strong>
-                    <span class="cert-badge-name-y cert-pill-badge cert-pill-badge--green">560px</span>
+                    <span class="cert-badge-name-xy cert-pill-badge cert-pill-badge--green">50% · 560px</span>
                 </div>
 
                 <div class="cert-field-group">
-                    <label class="cert-field-label"><span>Posisi Vertikal (Y):</span></label>
+                    <label class="cert-field-label">
+                        <span>Posisi Horizontal (X):</span>
+                        <span class="cert-badge-name-x cert-field-val">50%</span>
+                    </label>
+                    <input type="range" id="modal-slider-name-x" class="cert-range cert-range--green" min="0" max="100" step="1">
+                </div>
+
+                <div class="cert-field-group">
+                    <label class="cert-field-label">
+                        <span>Posisi Vertikal (Y):</span>
+                        <span class="cert-badge-name-y cert-field-val">560px</span>
+                    </label>
                     <input type="range" id="modal-slider-name-y" class="cert-range cert-range--green" min="0" max="2500" step="5">
                 </div>
 
@@ -176,12 +183,12 @@
                     <div>
                         <label class="cert-field-label-block">Font Family:</label>
                         <select id="modal-select-font-family" class="cert-input-dark">
-                            <option value="arial">Arial Regular</option>
-                            <option value="arialbd">Arial Bold</option>
-                            <option value="times">Times New Roman</option>
-                            <option value="timesbd">Times Bold</option>
-                            <option value="calibri">Calibri Regular</option>
-                            <option value="calibrib">Calibri Bold</option>
+                            <option value="arial.ttf">Arial Regular</option>
+                            <option value="arialbd.ttf">Arial Bold</option>
+                            <option value="times.ttf">Times New Roman</option>
+                            <option value="timesbd.ttf">Times Bold</option>
+                            <option value="calibri.ttf">Calibri Regular</option>
+                            <option value="calibrib.ttf">Calibri Bold</option>
                         </select>
                     </div>
                 </div>
@@ -199,11 +206,21 @@
                 </div>
 
                 <div id="modal-nim-controls-wrap">
-                    <label class="cert-field-label">
-                        <span>Posisi Vertikal NIM (Y):</span>
-                        <span class="cert-badge-nim-y cert-field-val--amber">630px</span>
-                    </label>
-                    <input type="range" id="modal-slider-nim-y" class="cert-range cert-range--amber" min="0" max="2500" step="5">
+                    <div class="cert-field-group">
+                        <label class="cert-field-label">
+                            <span>Horizontal NIM (X):</span>
+                            <span class="cert-badge-nim-x cert-field-val--amber">50%</span>
+                        </label>
+                        <input type="range" id="modal-slider-nim-x" class="cert-range cert-range--amber" min="0" max="100" step="1">
+                    </div>
+
+                    <div>
+                        <label class="cert-field-label">
+                            <span>Vertikal NIM (Y):</span>
+                            <span class="cert-badge-nim-y cert-field-val--amber">630px</span>
+                        </label>
+                        <input type="range" id="modal-slider-nim-y" class="cert-range cert-range--amber" min="0" max="2500" step="5">
+                    </div>
                 </div>
             </div>
 
@@ -212,7 +229,7 @@
                     <strong class="cert-panel-section-title cert-panel-section-title--cyan">
                         {% ui_icon 'tag' 14 2 %} Nomor Sertifikat
                     </strong>
-                    <span class="cert-badge-number-y cert-pill-badge cert-pill-badge--cyan">320px</span>
+                    <span class="cert-badge-number-xy cert-pill-badge cert-pill-badge--cyan">50% · 320px</span>
                 </div>
 
                 <div class="cert-field-group">
@@ -220,20 +237,27 @@
                     <input type="text" id="modal-input-cert-number-tpl" placeholder="UMS/LIB-SEM/2026/{num:03d}" class="cert-input-dark">
                 </div>
 
+                <div class="cert-field-group">
+                    <label class="cert-field-label">
+                        <span>Horizontal Nomor (X):</span>
+                        <span class="cert-badge-number-x cert-field-val">50%</span>
+                    </label>
+                    <input type="range" id="modal-slider-number-x" class="cert-range cert-range--cyan" min="0" max="100" step="1">
+                </div>
+
                 <div>
-                    <label class="cert-field-label"><span>Posisi Vertikal Nomor (Y):</span></label>
+                    <label class="cert-field-label">
+                        <span>Vertikal Nomor (Y):</span>
+                        <span class="cert-badge-number-y cert-field-val">320px</span>
+                    </label>
                     <input type="range" id="modal-slider-number-y" class="cert-range cert-range--cyan" min="0" max="2500" step="5">
                 </div>
             </div>
 
             <div class="cert-sidebar-actions">
                 <button type="button" id="modal-btn-auto-center" class="cert-btn-secondary">
-                    {% ui_icon 'zap' 14 2 '#f59e0b' %}
-                    Pusatkan Nama &amp; NIM (Center Y)
-                </button>
-                <button type="button" id="modal-btn-save-done" class="cert-btn-primary">
-                    {% ui_icon 'check' 14 '2.5' %}
-                    Terapkan &amp; Tutup Studio
+                    {% ui_icon 'sliders' 14 2 '#d97706' %}
+                    Pusatkan Semua Horizontal (X = 50%)
                 </button>
             </div>
         </div>

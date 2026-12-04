@@ -1,4 +1,4 @@
-/* Visual Studio E-Certificate Canvas Designer & Bidirectional Django Form Sync */
+/* Visual Studio E-Certificate Canvas Designer (2D X/Y drag & bidirectional Django Form Sync) */
 
 (function () {
   function initStudio() {
@@ -15,11 +15,30 @@
 
     const inlineImg = document.getElementById('cert-inline-stage-img');
     const modalImg = document.getElementById('cert-modal-stage-img');
+    const modalBlankSheet = document.getElementById('cert-modal-blank-sheet');
     const emptyMsg = document.getElementById('cert-empty-msg');
 
-    const inputImg = document.querySelector('input[name="cert_template"]');
+    const inputImg = document.querySelector('input[type="file"][name="cert_template"]') || document.querySelector('input[name="cert_template"]');
+    const inputPosterImg = document.querySelector('input[type="file"][name="image"]') || document.querySelector('input[name="image"]');
+    const posterPreviewImg = document.getElementById('seminar-poster-preview-img');
+    const posterPreviewEmpty = document.getElementById('seminar-poster-preview-empty');
+
+    inputPosterImg?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file || !posterPreviewImg) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        posterPreviewImg.src = evt.target.result;
+        posterPreviewImg.style.display = 'block';
+        if (posterPreviewEmpty) posterPreviewEmpty.style.display = 'none';
+      };
+      reader.readAsDataURL(file);
+    });
+    const inputNameX = document.querySelector('input[name="cert_name_pos_x"]') || document.getElementById('id_cert_name_pos_x');
     const inputNameY = document.querySelector('input[name="cert_name_pos_y"]') || document.getElementById('id_cert_name_pos_y');
+    const inputNimX = document.querySelector('input[name="cert_nim_pos_x"]') || document.getElementById('id_cert_nim_pos_x');
     const inputNimY = document.querySelector('input[name="cert_nim_pos_y"]') || document.getElementById('id_cert_nim_pos_y');
+    const inputNumberX = document.querySelector('input[name="cert_number_pos_x"]') || document.getElementById('id_cert_number_pos_x');
     const inputNumberY = document.querySelector('input[name="cert_number_pos_y"]') || document.getElementById('id_cert_number_pos_y');
 
     const inputNameFontSize = document.querySelector('input[name="cert_name_font_size"]') || document.getElementById('id_cert_name_font_size');
@@ -28,8 +47,11 @@
     const inputShowNim = document.querySelector('input[name="cert_show_nim"]') || document.getElementById('id_cert_show_nim');
     const inputNumberTemplate = document.querySelector('input[name="cert_number_template"]') || document.getElementById('id_cert_number_template');
 
+    const sliderNameX = document.getElementById('modal-slider-name-x');
     const sliderNameY = document.getElementById('modal-slider-name-y');
+    const sliderNimX = document.getElementById('modal-slider-nim-x');
     const sliderNimY = document.getElementById('modal-slider-nim-y');
+    const sliderNumberX = document.getElementById('modal-slider-number-x');
     const sliderNumberY = document.getElementById('modal-slider-number-y');
     const sliderFontSize = document.getElementById('modal-slider-font-size');
     const lblFontSize = document.getElementById('modal-lbl-font-size');
@@ -51,8 +73,18 @@
     let naturalWidth = 1920;
     let naturalHeight = 1080;
 
+    function clamp(val, min, max) {
+      return Math.max(min, Math.min(max, val));
+    }
+
+    function parsePct(val, fallback = 50) {
+      if (val === undefined || val === null || val === '') return fallback;
+      const parsed = parseInt(String(val).replace('%', '').trim(), 10);
+      return Number.isNaN(parsed) ? fallback : clamp(parsed, 0, 100);
+    }
+
     function parseCoordinate(val, total) {
-      if (!val) return Math.round(total * 0.5);
+      if (val === undefined || val === null || val === '') return Math.round(total * 0.5);
       const raw = String(val).trim();
       if (raw.endsWith('%')) {
         const pct = parseFloat(raw.replace('%', ''));
@@ -71,15 +103,30 @@
       return { fontStack, weight };
     }
 
-    function applyCanvasLayer(imgEl, elName, elNim, elNumber, state, minFontPx) {
-      if (!imgEl || !imgEl.clientHeight) return;
-      const scale = imgEl.clientHeight / naturalHeight;
-      if (elName) elName.style.top = `${state.nameY * scale}px`;
+    function hasLoadedImage(imgEl) {
+      return Boolean(imgEl && imgEl.getAttribute('src') && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0);
+    }
+
+    function getModalCanvasEl() {
+      return hasLoadedImage(modalImg) ? modalImg : (modalBlankSheet || modalImg);
+    }
+
+    function applyCanvasLayer(surfaceEl, elName, elNim, elNumber, state, minFontPx) {
+      if (!surfaceEl || !surfaceEl.clientHeight) return;
+      const scale = surfaceEl.clientHeight / naturalHeight;
+      if (elName) {
+        elName.style.left = `${state.nameX}%`;
+        elName.style.top = `${state.nameY * scale}px`;
+      }
       if (elNim) {
+        elNim.style.left = `${state.nimX}%`;
         elNim.style.top = `${state.nimY * scale}px`;
         elNim.style.display = state.showNim ? 'block' : 'none';
       }
-      if (elNumber) elNumber.style.top = `${state.numberY * scale}px`;
+      if (elNumber) {
+        elNumber.style.left = `${state.numberX}%`;
+        elNumber.style.top = `${state.numberY * scale}px`;
+      }
 
       const nameText = elName?.querySelector('.cert-val-name');
       if (nameText) {
@@ -91,11 +138,14 @@
     }
 
     function syncAll() {
-      const currentFontFamily = selectFontFamily ? selectFontFamily.value : 'arial';
+      const currentFontFamily = selectFontFamily ? selectFontFamily.value : 'arialbd.ttf';
       const { fontStack, weight } = resolveFontStyle(currentFontFamily);
       const state = {
+        nameX: parsePct(inputNameX?.value, 50),
         nameY: inputNameY ? parseCoordinate(inputNameY.value, naturalHeight) : Math.round(naturalHeight * 0.52),
+        nimX: parsePct(inputNimX?.value, 50),
         nimY: inputNimY ? parseCoordinate(inputNimY.value, naturalHeight) : Math.round(naturalHeight * 0.58),
+        numberX: parsePct(inputNumberX?.value, 50),
         numberY: inputNumberY ? parseCoordinate(inputNumberY.value, naturalHeight) : Math.round(naturalHeight * 0.30),
         fontSize: inputNameFontSize ? (parseFloat(inputNameFontSize.value) || 52) : 52,
         color: inputNameColor ? (inputNameColor.value || '#1e293b') : '#1e293b',
@@ -105,8 +155,11 @@
         weight,
       };
 
+      if (sliderNameX) sliderNameX.value = state.nameX;
       if (sliderNameY) sliderNameY.value = state.nameY;
+      if (sliderNimX) sliderNimX.value = state.nimX;
       if (sliderNimY) sliderNimY.value = state.nimY;
+      if (sliderNumberX) sliderNumberX.value = state.numberX;
       if (sliderNumberY) sliderNumberY.value = state.numberY;
       if (sliderFontSize) sliderFontSize.value = state.fontSize;
       if (lblFontSize) lblFontSize.textContent = `${state.fontSize}px`;
@@ -117,33 +170,48 @@
       if (modalNimWrap) modalNimWrap.style.display = state.showNim ? 'block' : 'none';
       if (modalInputNumberTpl) modalInputNumberTpl.value = state.numberTpl;
 
+      document.querySelectorAll('.cert-badge-name-x').forEach((el) => { el.textContent = `${state.nameX}%`; });
       document.querySelectorAll('.cert-badge-name-y').forEach((el) => { el.textContent = `${state.nameY}px`; });
+      document.querySelectorAll('.cert-badge-name-xy').forEach((el) => { el.textContent = `${state.nameX}% · ${state.nameY}px`; });
+
+      document.querySelectorAll('.cert-badge-nim-x').forEach((el) => { el.textContent = `${state.nimX}%`; });
       document.querySelectorAll('.cert-badge-nim-y').forEach((el) => { el.textContent = `${state.nimY}px`; });
-      document.querySelectorAll('.cert-badge-number-y').forEach((el) => {
-        const prefix = (el.tagName === 'SPAN' && el.textContent.startsWith('Y:')) ? 'Y: ' : '';
-        el.textContent = `${prefix}${state.numberY}px`;
-      });
+      document.querySelectorAll('.cert-badge-nim-xy').forEach((el) => { el.textContent = `${state.nimX}% · ${state.nimY}px`; });
+
+      document.querySelectorAll('.cert-badge-number-x').forEach((el) => { el.textContent = `${state.numberX}%`; });
+      document.querySelectorAll('.cert-badge-number-y').forEach((el) => { el.textContent = `${state.numberY}px`; });
+      document.querySelectorAll('.cert-badge-number-xy').forEach((el) => { el.textContent = `${state.numberX}% · ${state.numberY}px`; });
 
       const formattedNum = state.numberTpl.replace('{num:03d}', '001').replace('{num:04d}', '0001');
       document.querySelectorAll('.cert-val-number').forEach((el) => { el.textContent = formattedNum; });
 
-      applyCanvasLayer(inlineImg, inlineElName, inlineElNim, inlineElNumber, state, 12);
-      applyCanvasLayer(modalImg, modalElName, modalElNim, modalElNumber, state, 16);
+      applyCanvasLayer(inlineImg, inlineElName, inlineElNim, inlineElNumber, state, 11);
+      applyCanvasLayer(getModalCanvasEl(), modalElName, modalElNim, modalElNumber, state, 15);
     }
 
     function updateDimensions() {
-      const targetImg = modal.style.display === 'flex' ? modalImg : inlineImg;
-      if (targetImg && targetImg.naturalWidth && targetImg.naturalHeight) {
+      const hasImg = hasLoadedImage(modalImg) || hasLoadedImage(inlineImg);
+      if (modalImg) modalImg.style.display = hasImg ? 'block' : 'none';
+      if (modalBlankSheet) modalBlankSheet.style.display = hasImg ? 'none' : 'flex';
+
+      const targetImg = hasLoadedImage(modalImg) ? modalImg : (hasLoadedImage(inlineImg) ? inlineImg : null);
+      if (targetImg) {
         naturalWidth = targetImg.naturalWidth;
         naturalHeight = targetImg.naturalHeight;
 
         document.querySelectorAll('.cert-nat-res-txt').forEach((el) => {
           el.textContent = `${naturalWidth} × ${naturalHeight} px`;
         });
-        [sliderNameY, sliderNimY, sliderNumberY].forEach((slider) => {
-          if (slider) slider.max = naturalHeight;
+      } else {
+        naturalWidth = 1920;
+        naturalHeight = 1080;
+        document.querySelectorAll('.cert-nat-res-txt').forEach((el) => {
+          el.textContent = '1920 × 1080 px (Kanvas 16:9)';
         });
       }
+      [sliderNameY, sliderNimY, sliderNumberY].forEach((slider) => {
+        if (slider) slider.max = naturalHeight;
+      });
       syncAll();
     }
 
@@ -159,8 +227,8 @@
     function openModal() {
       modal.style.display = 'flex';
       document.body.style.overflow = 'hidden';
-      setTimeout(updateDimensions, 100);
-      setTimeout(updateDimensions, 400);
+      setTimeout(updateDimensions, 80);
+      setTimeout(updateDimensions, 320);
     }
 
     function closeModal() {
@@ -202,16 +270,22 @@
       reader.readAsDataURL(file);
     });
 
-    function setupDraggable(element, getImg, inputField) {
+    function setupDraggable(element, getImg, inputXField, inputYField) {
       if (!element) return;
       let isDragging = false;
+      let startX = 0;
       let startY = 0;
-      let initialTop = 0;
+      let initialLeftPx = 0;
+      let initialTopPx = 0;
 
       element.addEventListener('pointerdown', (e) => {
+        const img = getImg();
+        const renderedW = img?.clientWidth || 600;
         isDragging = true;
+        startX = e.clientX;
         startY = e.clientY;
-        initialTop = parseFloat(element.style.top) || 0;
+        initialLeftPx = ((parseFloat(element.style.left) || 50) / 100) * renderedW;
+        initialTopPx = parseFloat(element.style.top) || 0;
         element.setPointerCapture(e.pointerId);
         element.style.cursor = 'grabbing';
         e.preventDefault();
@@ -221,14 +295,24 @@
       element.addEventListener('pointermove', (e) => {
         if (!isDragging) return;
         const img = getImg();
+        const renderedW = img?.clientWidth || 600;
         const renderedH = img?.clientHeight || 400;
-        const newTop = Math.max(0, Math.min(renderedH, initialTop + (e.clientY - startY)));
-        element.style.top = `${newTop}px`;
+
+        const newLeftPx = clamp(initialLeftPx + (e.clientX - startX), 0, renderedW);
+        const newLeftPct = Math.round((newLeftPx / renderedW) * 100);
+        const newTopPx = clamp(initialTopPx + (e.clientY - startY), 0, renderedH);
+
+        element.style.left = `${newLeftPct}%`;
+        element.style.top = `${newTopPx}px`;
 
         const scale = renderedH / naturalHeight;
-        if (inputField) {
-          inputField.value = Math.round(newTop / scale);
-          inputField.dispatchEvent(new Event('input', { bubbles: true }));
+        if (inputXField) {
+          inputXField.value = newLeftPct;
+          inputXField.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (inputYField) {
+          inputYField.value = Math.round(newTopPx / scale);
+          inputYField.dispatchEvent(new Event('input', { bubbles: true }));
         }
         syncAll();
       });
@@ -243,12 +327,12 @@
       element.addEventListener('pointercancel', stopDrag);
     }
 
-    setupDraggable(inlineElNumber, () => inlineImg, inputNumberY);
-    setupDraggable(inlineElName, () => inlineImg, inputNameY);
-    setupDraggable(inlineElNim, () => inlineImg, inputNimY);
-    setupDraggable(modalElNumber, () => modalImg, inputNumberY);
-    setupDraggable(modalElName, () => modalImg, inputNameY);
-    setupDraggable(modalElNim, () => modalImg, inputNimY);
+    setupDraggable(inlineElNumber, () => inlineImg, inputNumberX, inputNumberY);
+    setupDraggable(inlineElName, () => inlineImg, inputNameX, inputNameY);
+    setupDraggable(inlineElNim, () => inlineImg, inputNimX, inputNimY);
+    setupDraggable(modalElNumber, getModalCanvasEl, inputNumberX, inputNumberY);
+    setupDraggable(modalElName, getModalCanvasEl, inputNameX, inputNameY);
+    setupDraggable(modalElNim, getModalCanvasEl, inputNimX, inputNimY);
 
     function bindTwoWay(controlEl, targetField, eventName = 'input', isCheckbox = false) {
       if (!controlEl) return;
@@ -262,8 +346,11 @@
       });
     }
 
+    bindTwoWay(sliderNameX, inputNameX);
     bindTwoWay(sliderNameY, inputNameY);
+    bindTwoWay(sliderNimX, inputNimX);
     bindTwoWay(sliderNimY, inputNimY);
+    bindTwoWay(sliderNumberX, inputNumberX);
     bindTwoWay(sliderNumberY, inputNumberY);
     bindTwoWay(sliderFontSize, inputNameFontSize);
     bindTwoWay(pickerColor, inputNameColor);
@@ -273,12 +360,15 @@
     bindTwoWay(modalInputNumberTpl, inputNumberTemplate);
 
     btnAutoCenter?.addEventListener('click', () => {
-      if (inputNameY) inputNameY.value = Math.round(naturalHeight * 0.52);
-      if (inputNimY) inputNimY.value = Math.round(naturalHeight * 0.59);
+      [inputNameX, inputNimX, inputNumberX].forEach((inp) => {
+        if (!inp) return;
+        inp.value = 50;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      });
       syncAll();
     });
 
-    [inputNameY, inputNimY, inputNumberY, inputNameFontSize, inputNameColor, selectFontFamily, inputShowNim, inputNumberTemplate].forEach((inp) => {
+    [inputNameX, inputNameY, inputNimX, inputNimY, inputNumberX, inputNumberY, inputNameFontSize, inputNameColor, selectFontFamily, inputShowNim, inputNumberTemplate].forEach((inp) => {
       if (!inp) return;
       inp.addEventListener('input', syncAll);
       inp.addEventListener('change', syncAll);

@@ -1,6 +1,9 @@
 from django.shortcuts import render
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponseForbidden
 from django.core.cache import cache
+from django.conf import settings
+from django.views.decorators.csrf import ensure_csrf_cookie, csrf_exempt
+from django.views.static import serve as static_serve
 from datetime import date, timedelta, datetime
 import json
 import hashlib
@@ -591,11 +594,175 @@ def api_verify_otp_and_redeem(request):
     }, status=410)
 
 
+@ensure_csrf_cookie
 def seminar_page(request):
     """
     Renders the main seminar page template.
     """
     return render(request, 'leaderboard/seminar.html')
+
+
+def _get_verified_seminar_nims(request):
+    raw = request.session.get('verified_seminar_nims', [])
+    if not isinstance(raw, list):
+        return set()
+    return {str(item).strip().upper() for item in raw if str(item).strip()}
+
+
+def _mark_seminar_nim_verified(request, member_id):
+    mid = str(member_id or '').strip().upper()
+    if not mid:
+        return
+    current = [str(item).strip().upper() for item in request.session.get('verified_seminar_nims', []) if str(item).strip()]
+    if mid in current:
+        current.remove(mid)
+    current.append(mid)
+    request.session['verified_seminar_nims'] = current[-20:]
+    request.session.modified = True
+
+
+def _is_seminar_member_verified(request, member_id):
+    """Return True when the session user owns member_id (via CAS/login, staff, or email check)."""
+    mid = str(member_id or '').strip().upper()
+    if not mid:
+        return False
+    if request.user.is_authenticated:
+        if request.user.is_staff or request.user.is_superuser:
+            return True
+        if request.user.username.strip().upper() == mid:
+            return True
+        linked_member = Member.objects.filter(user=request.user).only('member_id').first()
+        if linked_member and linked_member.member_id.strip().upper() == mid:
+            return True
+    return mid in _get_verified_seminar_nims(request)
+
+
+def _get_owner_verification_emails(member_id):
+    """Collect known valid lowercase emails for member_id from Koha, Member, and registrations."""
+    from .cert_utils import resolve_koha_borrower_contact
+
+    mid = str(member_id or '').strip().upper()
+    emails = set()
+
+    _, koha_email = resolve_koha_borrower_contact(mid)
+    if koha_email and koha_email.strip():
+        emails.add(koha_email.strip().lower())
+
+    member_obj = Member.objects.filter(member_id__iexact=mid).only('email').first()
+    if member_obj and member_obj.email and member_obj.email.strip():
+        emails.add(member_obj.email.strip().lower())
+
+    for reg_email in SeminarRegistration.objects.filter(member_id__iexact=mid).exclude(email='').values_list('email', flat=True):
+        if reg_email and reg_email.strip():
+            emails.add(reg_email.strip().lower())
+
+    return emails
+
+
+def serve_protected_media(request, path):
+    """Serve media files while gating seminar certificate PDFs behind NIM owner verification or staff auth."""
+    norm_path = str(path or '').lstrip('/')
+    if norm_path.startswith('certificates/'):
+        is_staff = request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)
+        if not is_staff:
+            reg = SeminarRegistration.objects.filter(certificate_pdf=norm_path).first()
+            if not reg or not _is_seminar_member_verified(request, reg.member_id):
+                return HttpResponseForbidden('Verifikasi pemilik NIM diperlukan untuk mengunduh e-sertifikat.')
+    return static_serve(request, path, document_root=settings.MEDIA_ROOT)
+
+
+def api_seminar_lookup_email(request):
+    """Return Koha/Member default email so registration modal can prefill and let students edit it."""
+    from .cert_utils import resolve_koha_borrower_contact
+
+    member_id = str(request.GET.get('member_id', '')).strip().upper()
+    if not member_id:
+        return JsonResponse({'success': True, 'member_id': '', 'email': ''})
+
+    _, koha_email = resolve_koha_borrower_contact(member_id)
+    if koha_email and koha_email.strip():
+        return JsonResponse({'success': True, 'member_id': member_id, 'email': koha_email.strip().lower()})
+
+    member_obj = Member.objects.filter(member_id__iexact=member_id).only('email').first()
+    local_email = (member_obj.email or '').strip().lower() if member_obj and member_obj.email else ''
+    return JsonResponse({'success': True, 'member_id': member_id, 'email': local_email})
+
+
+def api_seminar_verify_owner(request):
+    """Verify NIM ownership via email matching (Koha primary / registered email) for the current session."""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+
+    try:
+        data = json.loads(request.body) if request.body else request.POST
+    except Exception:
+        data = request.POST
+
+    member_id = str(data.get('member_id', '')).strip().upper()
+    email_input = str(data.get('email', '')).strip().lower()
+    if not member_id or not email_input:
+        return JsonResponse({'success': False, 'error': 'NIM dan Email wajib diisi.'}, status=400)
+
+    valid_emails = _get_owner_verification_emails(member_id)
+    if not valid_emails:
+        return JsonResponse({
+            'success': False,
+            'error': 'Email resmi untuk NIM ini belum tercatat di Koha atau sistem. Hubungi admin perpustakaan.'
+        }, status=404)
+
+    if email_input not in valid_emails:
+        return JsonResponse({
+            'success': False,
+            'error': 'Email tidak cocok dengan data pemilik NIM di perpustakaan.'
+        }, status=403)
+
+    _mark_seminar_nim_verified(request, member_id)
+    return JsonResponse({
+        'success': True,
+        'member_id': member_id,
+        'verified': True,
+        'message': 'Verifikasi berhasil. Akses E-Sertifikat & link pertemuan telah dibuka untuk sesi ini.'
+    })
+
+
+def api_seminar_update_email(request):
+    """Allow a verified NIM owner to replace an inactive Koha/registration email for seminars."""
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
+
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+
+    try:
+        data = json.loads(request.body) if request.body else request.POST
+    except Exception:
+        data = request.POST
+
+    member_id = str(data.get('member_id', '')).strip().upper()
+    new_email = str(data.get('email', '')).strip().lower()
+    if not member_id or not new_email:
+        return JsonResponse({'success': False, 'error': 'NIM dan Email baru wajib diisi.'}, status=400)
+
+    if not _is_seminar_member_verified(request, member_id):
+        return JsonResponse({'success': False, 'error': 'Verifikasi pemilik NIM diperlukan sebelum mengubah email.'}, status=403)
+
+    try:
+        validate_email(new_email)
+    except ValidationError:
+        return JsonResponse({'success': False, 'error': 'Format email tidak valid.'}, status=400)
+
+    regs = SeminarRegistration.objects.filter(member_id__iexact=member_id)
+    if not regs.exists():
+        return JsonResponse({'success': False, 'error': 'Belum ada pendaftaran seminar untuk NIM ini.'}, status=404)
+
+    updated = regs.update(email=new_email, email_manual=True)
+    return JsonResponse({
+        'success': True,
+        'member_id': member_id,
+        'email': new_email,
+        'updated_count': updated,
+        'message': f'Email seminar berhasil diperbarui ke {new_email}.',
+    })
 
 
 def api_seminar_list(request):
@@ -605,42 +772,69 @@ def api_seminar_list(request):
     """
     now = timezone.now()
     member_id = request.GET.get('member_id', '').strip().upper()
-    
+    identity_verified = _is_seminar_member_verified(request, member_id) if member_id else False
+
     # Show all seminars ordered by date (newest first)
     seminars = Seminar.objects.all().order_by('-date')
-    
+
     registration_map = {}
     member_info = None
     if member_id:
         regs = SeminarRegistration.objects.filter(member_id=member_id)
         for r in regs:
             registration_map[r.seminar_id] = r
+        manual_reg_email = next(
+            (r.email.strip() for r in regs if r.email_manual and (r.email or '').strip()),
+            None,
+        )
         member_obj = Member.objects.filter(member_id=member_id).first()
         if member_obj:
             member_info = {
                 'member_id': member_obj.member_id,
                 'name': member_obj.name,
-                'email': member_obj.email or f"{member_obj.member_id.lower()}@student.ums.ac.id"
             }
-            
+            if identity_verified:
+                from .cert_utils import resolve_koha_borrower_contact
+                _, koha_email = resolve_koha_borrower_contact(member_id)
+                active_email = manual_reg_email or koha_email or (member_obj.email or '').strip()
+                if active_email:
+                    member_info['email'] = active_email
+        elif registration_map:
+            from .cert_utils import resolve_koha_borrower_contact
+            koha_name, koha_email = resolve_koha_borrower_contact(member_id)
+            member_info = {
+                'member_id': member_id,
+                'name': koha_name or member_id,
+            }
+            if identity_verified:
+                active_email = manual_reg_email or koha_email
+                if active_email:
+                    member_info['email'] = active_email
+
     seminar_list = []
     for sem in seminars:
         is_open = sem.registration_open <= now <= sem.registration_close
         is_upcoming = now < sem.registration_open
         is_closed = now > sem.registration_close
-        
+
         cert_url = None
+        has_certificate_file = False
         reg_status = 'not_registered'
         if sem.id in registration_map:
             reg_obj = registration_map[sem.id]
-            reg_status = reg_obj.status # 'registered' or 'attended'
-            if reg_obj.status == 'attended' and reg_obj.certificate_pdf:
+            reg_status = reg_obj.status  # 'registered' or 'attended'
+            has_certificate_file = (reg_obj.status == 'attended' and bool(reg_obj.certificate_pdf))
+            if has_certificate_file and identity_verified:
                 cert_url = reg_obj.certificate_pdf.url
-            
+
         meeting_accessible_url = None
+        has_meeting_link_locked = False
         if reg_status in ['registered', 'attended'] and sem.meeting_url:
-            meeting_accessible_url = sem.meeting_url
-            
+            if identity_verified:
+                meeting_accessible_url = sem.meeting_url
+            else:
+                has_meeting_link_locked = True
+
         seminar_list.append({
             'id': sem.id,
             'title': sem.title,
@@ -651,10 +845,12 @@ def api_seminar_list(request):
             'location': sem.location or 'Ruang Seminar Perpustakaan UMS',
             'meeting_url': meeting_accessible_url,
             'has_meeting_url': bool(sem.meeting_url),
+            'has_meeting_link_locked': has_meeting_link_locked,
             'speaker': sem.speaker,
             'description': sem.description,
             'image_url': sem.image.url if sem.image else None,
             'has_certificate': bool(sem.cert_template),
+            'has_certificate_file': has_certificate_file,
             'certificate_url': cert_url,
             'date': sem.date.isoformat(),
             'date_formatted': sem.date.strftime('%d %B %Y %H:%M'),
@@ -666,8 +862,13 @@ def api_seminar_list(request):
             'claim_code_active': sem.claim_code_active,
             'reg_status': reg_status,
         })
-        
-    return JsonResponse({'success': True, 'seminars': seminar_list, 'member': member_info})
+
+    return JsonResponse({
+        'success': True,
+        'seminars': seminar_list,
+        'member': member_info,
+        'identity_verified': identity_verified,
+    })
 
 
 @csrf_exempt
@@ -695,9 +896,32 @@ def api_register_seminar(request):
     member = Member.objects.filter(member_id=member_id).first()
     if not member:
         return JsonResponse({'success': False, 'error': 'NIM Anda tidak terdaftar di database perpustakaan.'}, status=404)
-        
-    # Prefer official member email from Koha sync if available
-    effective_email = member.email.strip().lower() if (member.email and member.email.strip()) else (email_input or f"{member_id.lower()}@student.ums.ac.id")
+
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
+    from .cert_utils import resolve_koha_borrower_contact
+
+    _, koha_email = resolve_koha_borrower_contact(member_id)
+    default_email = (
+        (koha_email or '').strip().lower()
+        or ((member.email or '').strip().lower() if member and member.email else '')
+    )
+
+    if email_input:
+        try:
+            validate_email(email_input)
+        except ValidationError:
+            return JsonResponse({'success': False, 'error': 'Format email tidak valid.'}, status=400)
+        effective_email = email_input
+        is_manual_email = bool(not default_email or email_input != default_email)
+    elif default_email:
+        effective_email = default_email
+        is_manual_email = False
+    else:
+        return JsonResponse({'success': False, 'error': 'Email aktif wajib diisi.'}, status=400)
+
+    # Check verification emails BEFORE creating registration so changing email on open signup cannot bypass verification for other seminars
+    preexisting_valid_emails = _get_owner_verification_emails(member_id)
         
     # Find seminar
     seminar = Seminar.objects.filter(id=seminar_id).first()
@@ -723,6 +947,7 @@ def api_register_seminar(request):
                 seminar=seminar,
                 member_id=member_id,
                 email=effective_email,
+                email_manual=is_manual_email,
                 status='registered'
             )
             PointTransaction.objects.create(
@@ -731,6 +956,9 @@ def api_register_seminar(request):
                 transaction_type='seminar',
                 description=f"Pendaftaran Seminar: {seminar.title}"
             )
+
+        if email_input and email_input in preexisting_valid_emails:
+            _mark_seminar_nim_verified(request, member_id)
             
         # Send confirmation email (fails silently)
         try:
@@ -829,7 +1057,7 @@ def api_claim_seminar_attendance(request):
             reg.status = 'attended'
             reg.attended_at = timezone.now()
             member = Member.objects.filter(member_id=member_id).first()
-            if member and member.email and member.email.strip():
+            if not reg.email_manual and member and member.email and member.email.strip():
                 reg.email = member.email.strip().lower()
             reg.save()
             
@@ -840,59 +1068,31 @@ def api_claim_seminar_attendance(request):
                 description=f"Kehadiran Seminar: {seminar.title}"
             )
             
-        # Generate Certificate & Send Email
-        member_name = member.name if member else member_id
+        # Generate PDF sertifikat (pengiriman email dilakukan manual oleh admin di tabel Seminar)
         cert_url = None
 
         if seminar.cert_template:
             try:
-                from .cert_utils import generate_certificate_pdf, send_certificate_email
-                generate_certificate_pdf(reg, member_name=member_name)
-                send_certificate_email(reg, member_name=member_name)
+                from .cert_utils import generate_certificate_pdf
+                generate_certificate_pdf(reg)
                 if reg.certificate_pdf:
                     cert_url = reg.certificate_pdf.url
             except Exception as e:
                 import logging
                 logging.getLogger(__name__).error(f"Error generating certificate: {e}")
-        else:
-            # Fallback standard email without certificate
-            try:
-                from django.core.mail import send_mail
-                from django.conf import settings
-                subject = f"[UMSLibrary] Konfirmasi Kehadiran Seminar Berhasil - {seminar.title}"
-                message = f"""Halo {member_name},
-
-Selamat! Konfirmasi kehadiran Anda untuk seminar berikut telah berhasil diproses:
-
-• Judul Seminar : {seminar.title}
-• Tanggal/Waktu : {seminar.date.strftime('%d %B %Y %H:%M')}
-• Poin Tambahan : +{seminar.points_attend} XP (Kehadiran)
-
-Terima kasih telah berpartisipasi dalam kegiatan UMSLibrary!
-
-Salam Hangat,
-Team UMSLibrary
-"""
-                send_mail(
-                    subject,
-                    message,
-                    settings.DEFAULT_FROM_EMAIL or 'noreply@ums.ac.id',
-                    [reg.email],
-                    fail_silently=True
-                )
-            except Exception:
-                pass
             
         # Clear cache
         from django.core.cache import cache
         cache.clear()
-        
+
+        is_verified = _is_seminar_member_verified(request, member_id)
         return JsonResponse({
             'success': True,
             'message': f"Klaim kehadiran berhasil! Anda mendapatkan +{seminar.points_attend} XP.",
             'points_earned': seminar.points_attend,
-            'certificate_url': cert_url,
-            'has_certificate': bool(seminar.cert_template)
+            'certificate_url': cert_url if is_verified else None,
+            'has_certificate': bool(seminar.cert_template),
+            'identity_verified': is_verified,
         })
     except Exception as e:
         return JsonResponse({'success': False, 'error': f"Gagal mengklaim kehadiran: {str(e)}"}, status=500)

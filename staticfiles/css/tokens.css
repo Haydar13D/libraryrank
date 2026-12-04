@@ -26,8 +26,8 @@
   --red: #DC2626;
   --orange: #D97706;
   --text: #0F172A;
-  --text-secondary: #475569;
-  --muted: #64748B;
+  --text-secondary: #334155;
+  --muted: #4B5563;
   --radius-xs: 2px;
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -46,8 +46,8 @@ html.dark {
   --border-subtle: #191C27;
   --border-active: #383E54;
   --text: #EDEDEF;
-  --text-secondary: #949CAE;
-  --muted: #6B7280;
+  --text-secondary: #CBD5E1;
+  --muted: #94A3B8;
   --primary: #818CF8;
   --primary-light: #A5B4FC;
   --gold: #F59E0B;

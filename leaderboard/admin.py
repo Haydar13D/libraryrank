@@ -1,18 +1,25 @@
+from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.views.main import ChangeList
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models import F
 from unfold.admin import ModelAdmin
 from unfold.decorators import display, action
+from unfold.widgets import DATETIME_CLASSES
 from django.core.management import call_command
 import io
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.template.loader import render_to_string
 from django.urls import path, reverse
-from django.shortcuts import redirect
+from django.shortcuts import redirect, get_object_or_404
 from django.utils import timezone
-from .models import Member, Faculty, LevelTier, BadgeRule, PointPolicy, SystemLog, Reward, PointTransaction, RedemptionClaim, Seminar, SeminarRegistration, LeaderboardConfig
+from .models import (
+    Member, Faculty, LevelTier, BadgeRule, PointPolicy, SystemLog, Reward,
+    PointTransaction, RedemptionClaim, Seminar, SeminarRegistration,
+    LeaderboardConfig, generate_unique_seminar_claim_code,
+)
 
 # Visit and BorrowRecord models are no longer managed by Django ORM!
 # The entire architecture has shifted to Live Koha Read-Only via koha_utils.py
@@ -314,10 +321,10 @@ class SeminarUploadAdmin(ModelAdmin):
     def target_status_badge(self, obj):
         if obj.target_status == 'registered':
             return format_html(
-                '<span style="display:inline-flex; align-items:center; background:#EEF2FF; color:#2F3185; border:1px solid #C7D2FE; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; white-space:nowrap;">Daftarkan Peserta</span>'
+                '<span class="text-xs font-semibold text-primary-700 dark:text-primary-300 whitespace-nowrap">Daftarkan Peserta</span>'
             )
         return format_html(
-            '<span style="display:inline-flex; align-items:center; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; white-space:nowrap;">Presensi Hadir</span>'
+            '<span class="text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">Presensi Hadir</span>'
         )
 
     formfield_overrides = {
@@ -394,7 +401,7 @@ class MemberAdmin(ModelAdmin):
         if not lock_acquired:
             self.message_user(
                 request,
-                "⚠️ Proses sinkronisasi Koha sedang berjalan oleh sesi lain. Harap tunggu sebentar.",
+                "Proses sinkronisasi Koha sedang berjalan oleh sesi lain. Harap tunggu sebentar.",
                 level=messages.WARNING
             )
             return redirect('admin:leaderboard_member_changelist')
@@ -406,13 +413,13 @@ class MemberAdmin(ModelAdmin):
             summary_msg = " | ".join(summary_parts) if summary_parts else "Data anggota dan sirkulasi berhasil diperbarui."
             self.message_user(
                 request,
-                f"✅ Sinkronisasi Koha Berhasil! {summary_msg}",
+                f"Sinkronisasi Koha berhasil: {summary_msg}",
                 level=messages.SUCCESS
             )
         except Exception as e:
             self.message_user(
                 request,
-                f"❌ Gagal sinkronisasi dari Koha: {e}",
+                f"Gagal sinkronisasi dari Koha: {e}",
                 level=messages.ERROR
             )
         finally:
@@ -568,81 +575,193 @@ class RedemptionClaimAdmin(ModelAdmin):
         self.message_user(request, f"{updated} kupon pending berhasil ditandai sebagai sudah diambil.")
 
 
+class ModernSplitDateTimeWidget(forms.SplitDateTimeWidget):
+    """Native HTML5 date + time split widget avoiding Django's 5-preset time modal."""
+
+    template_name = "unfold/widgets/split_datetime.html"
+
+    def __init__(self, attrs=None):
+        input_classes = " ".join(DATETIME_CLASSES)
+        widgets = (
+            forms.DateInput(
+                attrs={**(attrs or {}), "type": "date", "class": input_classes},
+                format="%Y-%m-%d",
+            ),
+            forms.TimeInput(
+                attrs={**(attrs or {}), "type": "time", "step": "60", "class": input_classes},
+                format="%H:%M",
+            ),
+        )
+        forms.MultiWidget.__init__(self, widgets, attrs)
+
+
 @admin.register(Seminar)
 class SeminarAdmin(ModelAdmin):
     list_display = ('title', 'category_badge', 'mode_badge', 'date', 'peserta_stats', 'claim_code_badge', 'code_status', 'quick_actions')
     list_filter = ('category', 'event_mode', 'claim_code_active', 'date')
     search_fields = ('title', 'speaker', 'claim_code', 'location')
-    actions = ['activate_claim_code', 'deactivate_claim_code']
+    actions = ['activate_claim_code', 'deactivate_claim_code', 'regenerate_claim_code']
+    actions_detail = ['regenerate_claim_code_detail']
     readonly_fields = ('image_preview', 'cert_template_preview')
-    fieldsets = (
-        ('Informasi Acara & Kategori', {
-            'fields': (
-                'title',
-                ('category', 'event_mode'),
-                'description',
-                ('speaker', 'date'),
-                ('location', 'meeting_url'),
-            ),
-            'description': 'Pilih jenis kegiatan dan format pelaksanaan (Tatap Muka, Daring/Zoom, atau Hybrid). Jika Daring/Hybrid, pastikan menyertakan Link Virtual Meeting.'
-        }),
-        ('Poster / Banner Acara', {
-            'fields': (
-                ('image', 'image_preview'),
-            ),
-            'description': 'Disarankan mengunggah gambar dengan rasio 16:9 (misal 1200x675px) atau 4:3 agar tampilan di TV Kiosk dan Portal optimal.'
-        }),
-        ('Waktu Pendaftaran & Poin XP', {
-            'fields': (
-                ('registration_open', 'registration_close'),
-                ('points_register', 'points_attend'),
-            ),
-        }),
-        ('Kode Klaim Kehadiran', {
-            'fields': (
-                ('claim_code', 'claim_code_active'),
-            ),
-        }),
-        ('Pengaturan E-Sertifikat & Template', {
-            'fields': (
-                'cert_template',
-                'cert_template_preview',
-                ('cert_font_family', 'cert_name_font_size'),
-                ('cert_name_color', 'cert_name_pos_y'),
-                ('cert_show_nim', 'cert_nim_pos_y'),
-                ('cert_number_template', 'cert_number_pos_y'),
-            ),
-            'description': 'Unggah file gambar background sertifikat kosong (PNG/JPG, disarankan A4 Landscape). Teks nama peserta akan otomatis dicetak simetris di tengah horizontal sesuai koordinat vertikal (Y).'
-        }),
-    )
+    formfield_overrides = {
+        models.DateTimeField: {'widget': ModernSplitDateTimeWidget},
+    }
+
+    def get_readonly_fields(self, request, obj=None):
+        base = ('image_preview', 'cert_template_preview')
+        if obj is not None:
+            return ('claim_code',) + base
+        return base
+
+    def get_fieldsets(self, request, obj=None):
+        claim_fields = ('claim_code', 'claim_code_active') if obj is not None else ('claim_code_active',)
+        claim_desc = (
+            'Kode dibuat acak otomatis dan bersifat read-only. Gunakan tombol "Acak Ulang Kode Klaim" di kanan atas jika perlu menggantinya.'
+            if obj is not None
+            else 'Kode klaim acak 6 karakter dibuat otomatis saat seminar disimpan.'
+        )
+        return (
+            ('Informasi Acara & Kategori', {
+                'fields': (
+                    'title',
+                    ('category', 'event_mode'),
+                    'description',
+                    ('speaker', 'date'),
+                    ('location', 'meeting_url'),
+                ),
+                'description': 'Pilih jenis kegiatan dan format pelaksanaan (Tatap Muka, Daring/Zoom, atau Hybrid). Jika Daring/Hybrid, pastikan menyertakan Link Virtual Meeting.'
+            }),
+            ('Poster / Banner Acara', {
+                'fields': (
+                    ('image', 'image_preview'),
+                ),
+                'description': 'Disarankan mengunggah gambar dengan rasio 16:9 (misal 1200x675px) atau 4:3 agar tampilan di TV Kiosk dan Portal optimal.'
+            }),
+            ('Waktu Pendaftaran & Poin XP', {
+                'fields': (
+                    ('registration_open', 'registration_close'),
+                    ('points_register', 'points_attend'),
+                ),
+            }),
+            ('Kode Klaim Kehadiran', {
+                'fields': (claim_fields,),
+                'description': claim_desc,
+            }),
+            ('Desain & Template E-Sertifikat', {
+                'fields': (
+                    'cert_template',
+                    'cert_number_template',
+                    'cert_template_preview',
+                ),
+                'description': 'Unggah file background sertifikat (PNG/JPG, disarankan A4 Landscape), lalu atur posisi X, Y, warna, dan font melalui Studio Kanvas.'
+            }),
+            ('Pengaturan Lanjutan Koordinat & Tipografi (Otomatis dari Studio)', {
+                'classes': ('collapse',),
+                'fields': (
+                    ('cert_font_family', 'cert_name_font_size', 'cert_name_color'),
+                    ('cert_name_pos_x', 'cert_name_pos_y'),
+                    ('cert_show_nim', 'cert_nim_pos_x', 'cert_nim_pos_y'),
+                    ('cert_number_pos_x', 'cert_number_pos_y'),
+                ),
+                'description': 'Nilai ini otomatis diperbarui saat menggeser atau mengatur slider di Studio Kanvas di atas.'
+            }),
+        )
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path('<path:object_id>/toggle-claim-code/', self.admin_site.admin_view(self.toggle_claim_code_view), name='toggle_seminar_claim_code'),
+            path('<path:object_id>/send-certificates/', self.admin_site.admin_view(self.send_certificates_view), name='send_seminar_certificates'),
+        ]
+        return custom_urls + urls
+
+    def toggle_claim_code_view(self, request, object_id):
+        obj = self.get_object(request, object_id)
+        if obj and self.has_change_permission(request, obj):
+            obj.claim_code_active = not obj.claim_code_active
+            obj.save(update_fields=['claim_code_active'])
+            status = "Aktif" if obj.claim_code_active else "Nonaktif"
+            self.message_user(request, f'Status kode klaim "{obj.title}" diubah menjadi {status}.', level=messages.SUCCESS)
+        return redirect('admin:leaderboard_seminar_changelist')
+
+    def send_certificates_view(self, request, object_id):
+        obj = self.get_object(request, object_id)
+        if not obj or not self.has_change_permission(request, obj):
+            return redirect('admin:leaderboard_seminar_changelist')
+
+        from leaderboard.cert_utils import send_seminar_certificates_batch
+        result = send_seminar_certificates_batch(obj, only_unsent=True)
+
+        if result['no_template']:
+            self.message_user(
+                request,
+                f'Template e-sertifikat untuk "{obj.title}" belum diunggah.',
+                level=messages.WARNING,
+            )
+            return redirect('admin:leaderboard_seminar_changelist')
+
+        if result['sent']:
+            self.message_user(
+                request,
+                f'Berhasil mengirim {result["sent"]} e-sertifikat untuk "{obj.title}" melalui email Koha.',
+                level=messages.SUCCESS,
+            )
+        elif result['already_sent'] and not result['skipped_no_email'] and not result['failed']:
+            self.message_user(
+                request,
+                f'Semua peserta hadir ({result["already_sent"]}) pada "{obj.title}" sudah dikirimi e-sertifikat sebelumnya.',
+                level=messages.INFO,
+            )
+        elif not result['skipped_no_email'] and not result['failed']:
+            self.message_user(
+                request,
+                f'Belum ada peserta berstatus Hadir pada "{obj.title}".',
+                level=messages.INFO,
+            )
+
+        if result['skipped_no_email']:
+            nims = ', '.join(result['skipped_no_email'][:10])
+            suffix = ' ...' if len(result['skipped_no_email']) > 10 else ''
+            self.message_user(
+                request,
+                f'{len(result["skipped_no_email"])} peserta dilewati karena email tidak ditemukan di Koha: {nims}{suffix}',
+                level=messages.WARNING,
+            )
+        if result['failed']:
+            nims = ', '.join(result['failed'][:10])
+            self.message_user(
+                request,
+                f'{len(result["failed"])} pengiriman email gagal (cek log SMTP): {nims}',
+                level=messages.ERROR,
+            )
+        return redirect('admin:leaderboard_seminar_changelist')
+
+    def response_add(self, request, obj, post_url_continue=None):
+        self.message_user(
+            request,
+            f'Kode klaim kehadiran "{obj.title}" dibuat otomatis: {obj.claim_code}',
+            level=messages.INFO,
+        )
+        return super().response_add(request, obj, post_url_continue)
 
     @display(description='Kategori')
     def category_badge(self, obj):
-        styles = {
-            'seminar': ('#EEF2FF', '#2F3185', '#C7D2FE'),
-            'workshop': ('#F5F3FF', '#5B21B6', '#DDD6FE'),
-            'training': ('#FFFBEB', '#B45309', '#FDE68A'),
-            'webinar': ('#ECFEFF', '#0E7490', '#A5F3FC'),
-            'book_review': ('#FDF2F8', '#BE185D', '#FBCFE8'),
-            'other': ('#F3F4F6', '#4B5563', '#E5E7EB'),
-        }
-        bg, fg, bd = styles.get(obj.category, ('#EEF2FF', '#2F3185', '#C7D2FE'))
         return format_html(
-            '<span style="display:inline-flex; align-items:center; background:{}; color:{}; border:1px solid {}; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; white-space:nowrap;">{}</span>',
-            bg, fg, bd, obj.get_category_display()
+            '<span class="text-xs font-semibold text-base-800 dark:text-base-100 whitespace-nowrap">{}</span>',
+            obj.get_category_display()
         )
 
     @display(description='Format')
     def mode_badge(self, obj):
-        mode_configs = {
-            'offline': ('#ECFDF5', '#047857', '#A7F3D0', 'Tatap Muka'),
-            'online': ('#EFF6FF', '#1D4ED8', '#BFDBFE', 'Daring'),
-            'hybrid': ('#EEF2FF', '#3730A3', '#C7D2FE', 'Hybrid'),
+        mode_labels = {
+            'offline': 'Tatap Muka',
+            'online': 'Daring',
+            'hybrid': 'Hybrid',
         }
-        bg, fg, bd, label = mode_configs.get(obj.event_mode, ('#F3F4F6', '#4B5563', '#E5E7EB', obj.get_event_mode_display()))
+        label = mode_labels.get(obj.event_mode, obj.get_event_mode_display())
         return format_html(
-            '<span style="display:inline-flex; align-items:center; background:{}; color:{}; border:1px solid {}; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; white-space:nowrap;">{}</span>',
-            bg, fg, bd, label
+            '<span class="text-xs font-medium text-base-500 dark:text-base-400 whitespace-nowrap">{}</span>',
+            label
         )
 
     @display(description='Kode Klaim', ordering='claim_code')
@@ -660,9 +779,21 @@ class SeminarAdmin(ModelAdmin):
 
     @display(description='Preview Poster Saat Ini')
     def image_preview(self, obj):
-        if obj.image:
-            return format_html('<img src="{}" style="max-width: 320px; max-height: 180px; object-fit: cover; border-radius: 8px; border: 1px solid #ccc; box-shadow: 0 2px 6px rgba(0,0,0,0.1);" />', obj.image.url)
-        return "Belum ada poster diunggah."
+        if obj and obj.image:
+            return format_html(
+                '<div id="seminar-poster-preview-wrap">'
+                '<img id="seminar-poster-preview-img" src="{}" alt="Preview Poster Seminar" '
+                'style="max-width:320px; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid #cbd5e1;" />'
+                '</div>',
+                obj.image.url,
+            )
+        return mark_safe(
+            '<div id="seminar-poster-preview-wrap">'
+            '<img id="seminar-poster-preview-img" src="" alt="Preview Poster Seminar" '
+            'style="display:none; max-width:320px; max-height:180px; object-fit:cover; border-radius:8px; border:1px solid #cbd5e1;" />'
+            '<span id="seminar-poster-preview-empty" class="text-xs text-base-500 dark:text-base-400">Belum ada poster diunggah.</span>'
+            '</div>'
+        )
 
     @display(description='Visual Designer & Live Preview Template')
     def cert_template_preview(self, obj):
@@ -677,9 +808,24 @@ class SeminarAdmin(ModelAdmin):
     def cert_status(self, obj):
         return bool(obj.cert_template)
 
-    @display(description='Status Kode', boolean=True)
+    @display(description='Status Kode')
     def code_status(self, obj):
-        return obj.claim_code_active
+        url_toggle = reverse('admin:toggle_seminar_claim_code', args=[obj.id])
+        if obj.claim_code_active:
+            return format_html(
+                '<a href="{}" aria-label="Nonaktifkan kode klaim {}" title="Aktif — klik untuk nonaktifkan" '
+                'style="display:inline-flex; align-items:center; width:44px; height:24px; background-color:#10b981; border-radius:9999px; text-decoration:none; transition:background-color 0.2s;">'
+                '<span style="display:inline-block; width:18px; height:18px; background-color:#ffffff; border-radius:50%; transform:translateX(22px); transition:transform 0.2s; box-shadow:0 1px 3px rgba(0,0,0,0.3);"></span>'
+                '</a>',
+                url_toggle, obj.title
+            )
+        return format_html(
+            '<a href="{}" aria-label="Aktifkan kode klaim {}" title="Nonaktif — klik untuk aktifkan" '
+            'style="display:inline-flex; align-items:center; width:44px; height:24px; background-color:#d1d5db; border-radius:9999px; text-decoration:none; transition:background-color 0.2s;">'
+            '<span style="display:inline-block; width:18px; height:18px; background-color:#ffffff; border-radius:50%; transform:translateX(4px); transition:transform 0.2s; box-shadow:0 1px 3px rgba(0,0,0,0.3);"></span>'
+            '</a>',
+            url_toggle, obj.title
+        )
 
     @display(description='Peserta & Kehadiran')
     def peserta_stats(self, obj):
@@ -700,6 +846,43 @@ class SeminarAdmin(ModelAdmin):
         url_peserta = reverse('admin:leaderboard_seminarregistration_changelist') + f'?seminar__id__exact={obj.id}'
         url_register = reverse('admin:leaderboard_seminarupload_add') + f'?seminar={obj.id}&target_status=registered'
         url_upload = reverse('admin:leaderboard_seminarupload_add') + f'?seminar={obj.id}&target_status=attended'
+        url_send_cert = reverse('admin:send_seminar_certificates', args=[obj.id])
+
+        attended_qs = obj.registrations.filter(status='attended')
+        attended_count = attended_qs.count()
+        unsent_count = attended_qs.filter(certificate_sent_at__isnull=True).count()
+
+        if not obj.cert_template:
+            cert_action_html = format_html(
+                '<span title="Unggah template e-sertifikat di halaman edit untuk mengaktifkan pengiriman" '
+                'style="display:inline-flex; align-items:center; gap:4px; background:#F3F4F6; color:#6B7280; border:1px solid #E5E7EB; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:600; white-space:nowrap;">'
+                'No Template</span>'
+            )
+        elif unsent_count > 0:
+            cert_action_html = format_html(
+                '<a href="{}" data-confirm-title="Kirim E-Sertifikat Seminar" '
+                'data-confirm-message="Kirim e-sertifikat PDF via primary email Koha ke {} peserta hadir yang belum dikirimi pada acara \'{}\'?" '
+                'data-confirm-variant="primary" data-confirm-cta="Kirim Sekarang" '
+                'style="display:inline-flex; align-items:center; gap:5px; background:#047857; color:#FFFFFF; border:1px solid #065F46; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+                '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>'
+                'Kirim Sertifikat ({})</a>',
+                url_send_cert, unsent_count, obj.title, unsent_count
+            )
+        elif attended_count > 0:
+            cert_action_html = format_html(
+                '<span title="Seluruh peserta hadir sudah dikirimi sertifikat" '
+                'style="display:inline-flex; align-items:center; gap:4px; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:600; white-space:nowrap;">'
+                'Terkirim ({})</span>',
+                attended_count
+            )
+        else:
+            cert_action_html = format_html(
+                '<a href="{}" title="Belum ada peserta hadir" '
+                'style="display:inline-flex; align-items:center; gap:5px; background:#F9FAFB; color:#4B5563; border:1px solid #E5E7EB; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+                'Kirim Sertifikat</a>',
+                url_send_cert
+            )
+
         return format_html(
             '<div style="display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">'
             '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#FFFFFF; color:#1F2937; border:1px solid #D1D5DB; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
@@ -711,8 +894,9 @@ class SeminarAdmin(ModelAdmin):
             '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#2F3185; color:#FFFFFF; border:1px solid #23256B; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>'
             'Presensi</a>'
+            '{}'
             '</div>',
-            url_peserta, url_register, url_upload
+            url_peserta, url_register, url_upload, cert_action_html
         )
 
     @admin.action(description="Aktifkan Klaim Kode Kehadiran")
@@ -725,13 +909,140 @@ class SeminarAdmin(ModelAdmin):
         updated = queryset.update(claim_code_active=False)
         self.message_user(request, f"{updated} seminar berhasil dinonaktifkan klaim kodenya.")
 
+    @admin.action(description="Acak Ulang Kode Klaim")
+    def regenerate_claim_code(self, request, queryset):
+        updated = 0
+        for seminar in queryset:
+            seminar.claim_code = generate_unique_seminar_claim_code()
+            seminar.save(update_fields=['claim_code'])
+            updated += 1
+        self.message_user(request, f"Kode klaim untuk {updated} seminar berhasil diacak ulang.", level=messages.SUCCESS)
+
+    @action(
+        description="Acak Ulang Kode Klaim",
+        url_path="regenerate-claim-code",
+        icon="refresh",
+        permissions=["change"],
+    )
+    def regenerate_claim_code_detail(self, request, object_id):
+        seminar = get_object_or_404(Seminar, pk=object_id)
+        seminar.claim_code = generate_unique_seminar_claim_code()
+        seminar.save(update_fields=['claim_code'])
+        self.message_user(
+            request,
+            f'Kode klaim untuk "{seminar.title}" diperbarui menjadi {seminar.claim_code}.',
+            level=messages.SUCCESS,
+        )
+        return redirect(reverse('admin:leaderboard_seminar_change', args=[seminar.pk]))
+
+
+class SeminarRegistrationChangeList(ChangeList):
+    """Batch-resolves Koha borrower full names and primary emails for displayed rows."""
+
+    def get_results(self, request):
+        super().get_results(request)
+        ids = [str(r.member_id or '').strip().upper() for r in self.result_list if r.member_id]
+        if not ids:
+            return
+        local_map = {
+            m.member_id.strip().upper(): m.name
+            for m in Member.objects.filter(member_id__in=ids)
+        }
+        from leaderboard.cert_utils import resolve_koha_borrowers_bulk
+        koha_map = resolve_koha_borrowers_bulk(ids)
+        for reg in self.result_list:
+            key = str(reg.member_id or '').strip().upper()
+            koha_name, koha_email = koha_map.get(key, (None, None))
+            reg._resolved_name = koha_name or local_map.get(key) or None
+            reg._resolved_email = koha_email or None
+
 
 @admin.register(SeminarRegistration)
 class SeminarRegistrationAdmin(ModelAdmin):
-    list_display = ('member_id', 'get_member_name', 'seminar', 'email', 'registered_at', 'attended_at', 'status_badge', 'certificate_download')
-    list_filter = ('status', 'seminar')
+    list_display = ('member_id', 'get_member_name', 'seminar', 'email_display', 'registered_at', 'attended_at', 'status_badge', 'certificate_download', 'email_sent_status')
+    list_filter = ('status', 'seminar', 'email_manual')
     search_fields = ('member_id', 'email', 'seminar__title', 'certificate_number')
-    actions = ['mark_as_attended', 'generate_certificates_action']
+    readonly_fields = ('koha_name_info', 'koha_email_info', 'registered_at', 'certificate_sent_at')
+    actions = ['mark_as_attended', 'generate_certificates_action', 'send_certificates_action']
+    actions_detail = ['send_single_certificate_detail']
+    fieldsets = (
+        ('Data Peserta & Email Sertifikat', {
+            'fields': ('seminar', 'member_id', 'koha_name_info', 'koha_email_info', 'email', 'email_manual', 'status'),
+            'description': 'Jika email Koha tidak aktif / bounce, isi kolom Email di bawah lalu simpan (Mode Manual aktif otomatis). Kosongkan Email untuk kembali memakai email utama Koha.',
+        }),
+        ('E-Sertifikat & Waktu', {
+            'fields': ('certificate_number', 'certificate_pdf', 'attended_at', 'registered_at', 'certificate_sent_at'),
+        }),
+    )
+
+    def get_changelist(self, request, **kwargs):
+        return SeminarRegistrationChangeList
+
+    def save_model(self, request, obj, form, change):
+        obj.member_id = (obj.member_id or '').strip().upper()
+        cleaned_email = (obj.email or '').strip().lower()
+        obj.email = cleaned_email
+        if not cleaned_email:
+            obj.email_manual = False
+        elif 'email' in form.changed_data and 'email_manual' not in form.changed_data:
+            obj.email_manual = True
+        super().save_model(request, obj, form, change)
+
+    @display(description='Nama Koha')
+    def koha_name_info(self, obj):
+        if not obj.pk:
+            return '-'
+        return self.get_member_name(obj)
+
+    @display(description='Email Utama Koha')
+    def koha_email_info(self, obj):
+        if not obj.pk:
+            return '-'
+        from leaderboard.cert_utils import resolve_koha_borrower_contact
+        _, koha_email = resolve_koha_borrower_contact(obj.member_id)
+        return koha_email or 'Belum ada email di Koha'
+
+    @display(description='Email', ordering='email')
+    def email_display(self, obj):
+        edit_url = reverse('admin:leaderboard_seminarregistration_change', args=[obj.pk]) + '#id_email'
+        key = str(obj.member_id or '').strip().lower()
+        raw_email = (obj.email or '').strip()
+        resolved_email = getattr(obj, '_resolved_email', None)
+
+        if obj.email_manual and raw_email:
+            shown = raw_email
+            source_badge = '<span style="background:#fef3c7; color:#92400e; padding:1px 6px; border-radius:9999px; font-size:10px; font-weight:700;">Manual</span>'
+        elif resolved_email:
+            shown = resolved_email
+            source_badge = '<span style="background:#eef2ff; color:#3730a3; padding:1px 6px; border-radius:9999px; font-size:10px; font-weight:600;">Koha</span>'
+        elif raw_email and raw_email.lower() != f"{key}@student.ums.ac.id":
+            shown = raw_email
+            source_badge = ''
+        else:
+            shown = '-'
+            source_badge = ''
+
+        edit_btn = format_html(
+            '<a href="{}" title="Edit / ganti email peserta ini" '
+            'style="display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:6px; border:1px solid #d1d5db; background:#ffffff; color:#374151; font-size:10.5px; font-weight:600; text-decoration:none; white-space:nowrap;">Edit</a>',
+            edit_url,
+        )
+        return format_html(
+            '<div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">'
+            '<span>{}</span>{}{}</div>',
+            shown,
+            format_html(source_badge) if source_badge else '',
+            edit_btn,
+        )
+
+    @display(description='Email Sertifikat')
+    def email_sent_status(self, obj):
+        if obj.certificate_sent_at:
+            return format_html(
+                '<span class="text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">Terkirim ({})</span>',
+                timezone.localtime(obj.certificate_sent_at).strftime('%d/%m %H:%M'),
+            )
+        return format_html('<span class="text-xs text-base-500 dark:text-base-400">Belum Dikirim</span>')
 
     @display(description='Status', label=True)
     def status_badge(self, obj):
@@ -749,17 +1060,24 @@ class SeminarRegistrationAdmin(ModelAdmin):
             return format_html('<span style="color:#f59e0b; font-size:11px;">Belum Di-generate</span>')
         return "-"
 
+    @display(description='Nama Anggota')
     def get_member_name(self, obj):
-        member = Member.objects.filter(member_id=obj.member_id).first()
-        return member.name if member else 'Tidak Terdaftar'
-    get_member_name.short_description = 'Nama Anggota'
+        cached = getattr(obj, '_resolved_name', None)
+        if cached:
+            return cached
+        from leaderboard.cert_utils import resolve_koha_borrower_contact
+        koha_name, _ = resolve_koha_borrower_contact(obj.member_id)
+        if koha_name:
+            return koha_name
+        member = Member.objects.filter(member_id__iexact=obj.member_id).first()
+        return member.name if member else 'Tidak Ditemukan di Koha'
 
-    @admin.action(description="Tandai peserta terpilih sebagai Hadir & Kirim Sertifikat")
+    @admin.action(description="Tandai peserta terpilih sebagai Hadir (tanpa kirim email otomatis)")
     def mark_as_attended(self, request, queryset):
         from django.utils import timezone
         from django.db import transaction
         from leaderboard.models import PointTransaction
-        from leaderboard.cert_utils import generate_certificate_pdf, send_certificate_email
+        from leaderboard.cert_utils import generate_certificate_pdf
         
         count = 0
         for reg in queryset.filter(status='registered'):
@@ -776,14 +1094,13 @@ class SeminarRegistrationAdmin(ModelAdmin):
                     description=f"Kehadiran Seminar (Admin): {reg.seminar.title}"
                 )
 
-            # Generate cert & send email
+            # Generate PDF saja; email sertifikat dikirim manual dari tombol Kirim Sertifikat
             if reg.seminar.cert_template:
                 generate_certificate_pdf(reg)
-                send_certificate_email(reg)
 
             count += 1
             
-        self.message_user(request, f"{count} peserta berhasil ditandai Hadir dan sertifikat diproses.")
+        self.message_user(request, f"{count} peserta ditandai Hadir (email sertifikat tidak dikirim otomatis).")
 
     @admin.action(description="Generate / Regenerate Ulang Sertifikat PDF Peserta")
     def generate_certificates_action(self, request, queryset):
@@ -794,6 +1111,69 @@ class SeminarRegistrationAdmin(ModelAdmin):
                 generate_certificate_pdf(reg)
                 generated += 1
         self.message_user(request, f"{generated} sertifikat PDF berhasil di-generate ulang.")
+
+    @action(
+        description="Kirim / Kirim Ulang E-Sertifikat",
+        url_path="send-certificate",
+        icon="send",
+        permissions=["change"],
+    )
+    def send_single_certificate_detail(self, request, object_id):
+        from leaderboard.cert_utils import send_certificate_email, _resolve_participant_contact
+
+        reg = get_object_or_404(SeminarRegistration, pk=object_id)
+        change_url = reverse('admin:leaderboard_seminarregistration_change', args=[reg.pk])
+        if reg.status != 'attended':
+            self.message_user(request, "Peserta belum berstatus Hadir.", level=messages.WARNING)
+            return redirect(change_url)
+        if not reg.seminar.cert_template:
+            self.message_user(request, "Seminar ini belum memiliki template E-Sertifikat.", level=messages.WARNING)
+            return redirect(change_url)
+
+        name, target_email = _resolve_participant_contact(reg)
+        if not target_email:
+            self.message_user(request, "Email belum tersedia di Koha maupun kolom Email manual.", level=messages.WARNING)
+            return redirect(change_url)
+
+        if send_certificate_email(reg, member_name=name, target_email=target_email):
+            self.message_user(request, f"E-Sertifikat berhasil dikirim ke {target_email}.", level=messages.SUCCESS)
+        else:
+            self.message_user(request, f"Gagal mengirim email ke {target_email}.", level=messages.ERROR)
+        return redirect(change_url)
+
+    @admin.action(description="Kirim / Kirim Ulang Email E-Sertifikat (Email Aktif/Koha)")
+    def send_certificates_action(self, request, queryset):
+        from leaderboard.cert_utils import send_certificate_email, _resolve_participant_contact
+
+        sent = 0
+        skipped = []
+        failed = []
+        for reg in queryset.filter(status='attended'):
+            if not reg.seminar.cert_template:
+                continue
+            _, email = _resolve_participant_contact(reg)
+            if not email:
+                skipped.append(reg.member_id)
+                continue
+            if send_certificate_email(reg):
+                sent += 1
+            else:
+                failed.append(reg.member_id)
+
+        if sent:
+            self.message_user(request, f"Berhasil mengirim {sent} email e-sertifikat.", level=messages.SUCCESS)
+        if skipped:
+            self.message_user(
+                request,
+                f"{len(skipped)} peserta dilewati karena tidak ada email di Koha/manual: {', '.join(skipped[:10])}",
+                level=messages.WARNING,
+            )
+        if failed:
+            self.message_user(
+                request,
+                f"{len(failed)} pengiriman email gagal: {', '.join(failed[:10])}",
+                level=messages.ERROR,
+            )
 
 from .models import APIKey
 

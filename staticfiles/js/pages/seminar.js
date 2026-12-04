@@ -8,44 +8,15 @@ let loadedSeminarsList = [];
 let currentModeFilter = 'all';
 let currentSearchQuery = '';
 let currentMemberInfo = null;
+let isCurrentIdentityVerified = false;
 
-const CATEGORY_CONFIG = {
-  seminar: {
-    bg: 'rgba(59,130,246,0.1)',
-    color: '#2563eb',
-    label: 'SEMINAR',
-    icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>',
-  },
-  workshop: {
-    bg: 'rgba(139,92,246,0.1)',
-    color: '#7c3aed',
-    label: 'WORKSHOP',
-    icon: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>',
-  },
-  training: {
-    bg: 'rgba(245,158,11,0.1)',
-    color: '#d97706',
-    label: 'PELATIHAN',
-    icon: '<circle cx="12" cy="8" r="7"></circle><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline>',
-  },
-  webinar: {
-    bg: 'rgba(6,182,212,0.1)',
-    color: '#0891b2',
-    label: 'WEBINAR',
-    icon: '<polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>',
-  },
-  book_review: {
-    bg: 'rgba(236,72,153,0.1)',
-    color: '#db2777',
-    label: 'BEDAH BUKU',
-    icon: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>',
-  },
-  other: {
-    bg: 'rgba(107,114,128,0.1)',
-    color: '#4b5563',
-    label: 'ACARA',
-    icon: '<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>',
-  },
+const CATEGORY_LABELS = {
+  seminar: 'Seminar',
+  workshop: 'Workshop',
+  training: 'Pelatihan',
+  webinar: 'Webinar',
+  book_review: 'Bedah Buku',
+  other: 'Acara',
 };
 
 function filterSeminarMode(mode) {
@@ -102,6 +73,18 @@ function updateMemberBanner(member, seminars) {
   if (regCountEl) regCountEl.textContent = registeredCount;
   if (attendCountEl) attendCountEl.textContent = attendedCount;
 
+  const emailRow = document.getElementById('semMemberEmailRow');
+  const emailText = document.getElementById('semMemberEmailText');
+  const hasRegistrations = registeredCount + attendedCount > 0;
+  if (emailRow && emailText) {
+    if (isCurrentIdentityVerified && hasRegistrations) {
+      emailText.textContent = member.email || 'Email belum diatur';
+      emailRow.style.display = 'flex';
+    } else {
+      emailRow.style.display = 'none';
+    }
+  }
+
   banner.style.display = 'flex';
   if (myFilterBtn) {
     myFilterBtn.style.display = 'inline-flex';
@@ -135,14 +118,13 @@ function renderSeminarCards(seminars) {
   }
 
   container.innerHTML = seminars.map((sem) => {
-    const cat = CATEGORY_CONFIG[sem.category] || CATEGORY_CONFIG.seminar;
-    const catBadge = `<span class="sem-pill" style="background:${cat.bg}; color:${cat.color};"><svg class="svg-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${cat.icon}</svg>${escapeHtml(sem.category_display || cat.label)}</span>`;
+    const catLabel = sem.category_display || CATEGORY_LABELS[sem.category] || CATEGORY_LABELS.seminar;
 
-    let modeBadge = `<span class="sem-pill" style="background:rgba(16,185,129,0.1); color:var(--green);">${ICONS.mapPin(11)}TATAP MUKA</span>`;
+    let modeLabel = 'Tatap Muka';
     if (sem.event_mode === 'online') {
-      modeBadge = `<span class="sem-pill" style="background:rgba(6,182,212,0.1); color:#0891b2;">${ICONS.video(11)}DARING</span>`;
+      modeLabel = 'Daring';
     } else if (sem.event_mode === 'hybrid') {
-      modeBadge = `<span class="sem-pill" style="background:rgba(139,92,246,0.1); color:#7c3aed;">${ICONS.globe(11)}HYBRID</span>`;
+      modeLabel = 'Hybrid';
     }
 
     let statusBadge = '';
@@ -152,24 +134,29 @@ function renderSeminarCards(seminars) {
 
     if (sem.reg_status === 'attended') {
       cardClass += ' is-attended';
-      statusBadge = `<span class="sem-pill" style="background:rgba(16,185,129,0.12); color:var(--green);"><span class="live-dot" style="background:var(--green); display:inline-block;"></span>HADIR</span>`;
-      actionBtnHtml = sem.has_certificate && sem.certificate_url
-        ? `<a href="${escapeHtml(sem.certificate_url)}" target="_blank" download class="sem-btn-cert">${ICONS.download(15)} Unduh E-Sertifikat (PDF)</a>`
-        : `<div class="sem-btn-disabled" style="color: var(--green); border-color: rgba(16,185,129,0.3);">✓ Kehadiran Berhasil Dikonfirmasi (+${sem.points_attend} XP)</div>`;
+      statusBadge = '<span class="sem-status-tag sem-status-tag--attended"><span class="live-dot" aria-hidden="true"></span>Hadir</span>';
+      const certFilename = escapeHtml((sem.certificate_url || '').split('/').pop() || `Sertifikat_${sem.id}.pdf`);
+      if (sem.has_certificate && sem.certificate_url) {
+        actionBtnHtml = `<a href="${escapeHtml(sem.certificate_url)}" download="${certFilename}" data-action="download-cert" data-filename="${certFilename}" class="sem-btn-cert">${ICONS.download(15)} Unduh E-Sertifikat (PDF)</a>`;
+      } else if (sem.has_certificate_file) {
+        actionBtnHtml = `<button type="button" class="sem-btn-primary" data-action="open-verify" data-sem-title="${safeTitle}">${ICONS.lock(14)} Verifikasi Email untuk Unduh E-Sertifikat</button>`;
+      } else {
+        actionBtnHtml = `<div class="sem-btn-disabled sem-btn-disabled--attended">Kehadiran Terkonfirmasi (+${sem.points_attend} XP)</div>`;
+      }
     } else if (sem.reg_status === 'registered') {
       cardClass += ' is-registered';
-      statusBadge = `<span class="sem-pill" style="background:rgba(47,49,133,0.1); color:var(--primary);">${ICONS.check(11)}TERDAFTAR</span>`;
+      statusBadge = '<span class="sem-status-tag sem-status-tag--registered">Terdaftar</span>';
       actionBtnHtml = sem.claim_code_active
-        ? `<button type="button" class="sem-btn-primary" style="background: #10b981;" data-action="open-claim" data-sem-id="${escapeHtml(String(sem.id))}" data-sem-title="${safeTitle}" data-points="${escapeHtml(String(sem.points_attend))}">${ICONS.check(14)} Klaim Kehadiran (+${sem.points_attend} XP)</button>`
-        : `<div class="sem-btn-disabled">Terdaftar • Klaim Dibuka Saat Acara</div>`;
+        ? `<button type="button" class="sem-btn-primary sem-btn-claim" data-action="open-claim" data-sem-id="${escapeHtml(String(sem.id))}" data-sem-title="${safeTitle}" data-points="${escapeHtml(String(sem.points_attend))}">${ICONS.check(14)} Klaim Kehadiran (+${sem.points_attend} XP)</button>`
+        : `<div class="sem-btn-disabled">Terdaftar &middot; Klaim Dibuka Saat Acara</div>`;
     } else if (sem.is_upcoming) {
-      statusBadge = `<span class="sem-pill" style="background:var(--surface2); color:var(--muted);">SEGERA HADIR</span>`;
+      statusBadge = '<span class="sem-status-tag sem-status-tag--upcoming">Segera</span>';
       actionBtnHtml = `<div class="sem-btn-disabled">Pendaftaran Belum Dibuka</div>`;
     } else if (sem.is_closed) {
-      statusBadge = `<span class="sem-pill" style="background:rgba(239,68,68,0.08); color:var(--red);">DITUTUP</span>`;
+      statusBadge = '<span class="sem-status-tag sem-status-tag--closed">Ditutup</span>';
       actionBtnHtml = `<div class="sem-btn-disabled">Pendaftaran Ditutup</div>`;
     } else {
-      statusBadge = `<span class="sem-pill" style="background:rgba(16,185,129,0.08); color:var(--green);"><span class="live-dot" style="background:var(--green); display:inline-block;"></span>BUKA</span>`;
+      statusBadge = '<span class="sem-status-tag sem-status-tag--open"><span class="live-dot" aria-hidden="true"></span>Dibuka</span>';
       actionBtnHtml = `<button type="button" class="sem-btn-primary" data-action="open-reg" data-sem-id="${escapeHtml(String(sem.id))}" data-sem-title="${safeTitle}">Daftar Acara (+${sem.points_register} XP)</button>`;
     }
 
@@ -195,6 +182,13 @@ function renderSeminarCards(seminars) {
               ${ICONS.video(14)}
               Masuk Zoom Meeting (Terbuka)
             </a>
+          `;
+        } else if (sem.has_meeting_link_locked) {
+          zoomAreaHtml = `
+            <button type="button" class="sem-btn-zoom" style="cursor: pointer;" data-action="open-verify" data-sem-title="${safeTitle}">
+              ${ICONS.lock(14)}
+              Verifikasi Email untuk Akses Zoom
+            </button>
           `;
         }
       } else {
@@ -235,15 +229,15 @@ function renderSeminarCards(seminars) {
         <div class="sem-card-content">
           <div class="sem-card-body">
             <div class="sem-badge-row">
-              <div class="sem-badges-left">
-                ${catBadge}
-                ${modeBadge}
-                ${statusBadge}
+              <div class="sem-card-taxonomy">
+                <span>${escapeHtml(catLabel)}</span>
+                <span class="sem-taxonomy-sep" aria-hidden="true">/</span>
+                <span>${escapeHtml(modeLabel)}</span>
               </div>
-              <span class="sem-pill-xp">
-                ${ICONS.star(11)}
-                +${sem.points_attend} XP
-              </span>
+              <div class="sem-card-right-meta">
+                ${statusBadge}
+                <span class="sem-xp-tag">+${sem.points_attend} XP</span>
+              </div>
             </div>
 
             <h3 class="sem-card-title">${safeTitle}</h3>
@@ -300,6 +294,7 @@ async function loadSeminars() {
     if (data.success) {
       loadedSeminarsList = data.seminars || [];
       currentMemberInfo = data.member || null;
+      isCurrentIdentityVerified = Boolean(data.identity_verified);
       updateMemberBanner(currentMemberInfo, loadedSeminarsList);
       applyFiltersAndRender();
     } else if (container) {
@@ -330,15 +325,23 @@ function clearMemberNim() {
   loadSeminars();
 }
 
+let regEmailEditedManually = false;
+
 async function lookupKohaEmail(nim) {
   const regEmail = document.getElementById('regEmail');
-  if (!regEmail || !nim) return;
+  const regNim = document.getElementById('regNim');
+  const targetNim = (nim || '').trim().toUpperCase();
+  if (!regEmail || !targetNim) return;
+
   try {
-    const res = await fetch(`/api/member/${encodeURIComponent(nim)}/`);
+    const res = await fetch(`/api/seminar/lookup-email/?member_id=${encodeURIComponent(targetNim)}`);
     const data = await res.json();
-    regEmail.value = (data && data.email) ? data.email : `${nim.toLowerCase()}@student.ums.ac.id`;
-  } catch {
-    regEmail.value = `${nim.toLowerCase()}@student.ums.ac.id`;
+    if ((regNim?.value || '').trim().toUpperCase() !== targetNim || regEmailEditedManually) return;
+    if (data && data.email) {
+      regEmail.value = data.email;
+    }
+  } catch (err) {
+    console.warn('Koha email lookup failed:', err);
   }
 }
 
@@ -349,19 +352,20 @@ function openRegModal(seminarId, seminarTitle) {
   const regNim = document.getElementById('regNim');
   const regEmail = document.getElementById('regEmail');
 
+  regEmailEditedManually = false;
   if (idEl) idEl.value = seminarId;
   if (titleEl) titleEl.textContent = seminarTitle;
 
   const checkNim = (document.getElementById('nimInput')?.value || localStorage.getItem('seminar_nim') || '').trim();
-  if (checkNim && regNim) {
-    regNim.value = checkNim;
-    if (currentMemberInfo && currentMemberInfo.member_id?.toUpperCase() === checkNim.toUpperCase() && currentMemberInfo.email) {
+  if (regNim) regNim.value = checkNim || '';
+  if (regEmail) regEmail.value = '';
+
+  if (checkNim) {
+    if (isCurrentIdentityVerified && currentMemberInfo && currentMemberInfo.member_id?.toUpperCase() === checkNim.toUpperCase() && currentMemberInfo.email) {
       if (regEmail) regEmail.value = currentMemberInfo.email;
     } else {
       lookupKohaEmail(checkNim);
     }
-  } else if (regEmail) {
-    regEmail.value = '';
   }
 
   overlay?.classList.add('open');
@@ -427,7 +431,11 @@ async function submitQuickClaim(e) {
     const data = await res.json();
 
     if (data.success) {
-      const msg = data.certificate_url ? `${data.message} E-Sertifikat PDF siap diunduh!` : data.message;
+      const msg = data.certificate_url
+        ? `${data.message} E-Sertifikat PDF siap diunduh!`
+        : (data.has_certificate && !data.identity_verified
+          ? `${data.message} Verifikasi email Anda di kartu untuk mengunduh E-Sertifikat PDF.`
+          : data.message);
       showToast(ICONS.gift(20, 'var(--green)'), msg, 6000);
       closeClaimModal();
 
@@ -488,6 +496,177 @@ async function submitSeminarRegistration(e) {
   }
 }
 
+async function downloadCertificateFile(linkEl) {
+  if (linkEl.dataset.downloading === '1') return;
+  const url = linkEl.getAttribute('href');
+  const filename = linkEl.dataset.filename || 'e-sertifikat.pdf';
+  if (!url) return;
+
+  const origHtml = linkEl.innerHTML;
+  linkEl.dataset.downloading = '1';
+  linkEl.style.pointerEvents = 'none';
+  linkEl.style.opacity = '0.75';
+  linkEl.innerHTML = `${ICONS.download(15)} Mengunduh PDF...`;
+
+  try {
+    const resp = await fetch(url, { credentials: 'same-origin' });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const blob = await resp.blob();
+    if (!blob || !blob.size) {
+      throw new Error('File PDF kosong');
+    }
+    const blobUrl = URL.createObjectURL(blob);
+    const tempLink = document.createElement('a');
+    tempLink.href = blobUrl;
+    tempLink.download = filename;
+    tempLink.style.display = 'none';
+    document.body.appendChild(tempLink);
+    tempLink.click();
+    tempLink.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+    showToast(ICONS.checkCircle(20, 'var(--green)'), 'E-Sertifikat PDF berhasil diunduh.', 3000);
+  } catch (err) {
+    console.error('Certificate download failed:', err);
+    showToast(ICONS.closeCircle(20, 'var(--red)'), 'Gagal mengunduh E-Sertifikat. Silakan coba lagi.', 3500);
+  } finally {
+    delete linkEl.dataset.downloading;
+    linkEl.style.pointerEvents = '';
+    linkEl.style.opacity = '';
+    linkEl.innerHTML = origHtml;
+  }
+}
+
+function openVerifyOwnerModal(seminarTitle) {
+  const overlay = document.getElementById('seminarVerifyOverlay');
+  const titleEl = document.getElementById('verifyModalSeminarTitle');
+  const nimEl = document.getElementById('verifyNim');
+  const emailEl = document.getElementById('verifyEmail');
+
+  const activeNim = (document.getElementById('nimInput')?.value || localStorage.getItem('seminar_nim') || '').trim().toUpperCase();
+  if (!activeNim) {
+    showToast(ICONS.alertCircle(20, 'var(--gold)'), 'Masukkan NIM terlebih dahulu pada kolom Cek Status.', 3000);
+    return;
+  }
+
+  if (nimEl) nimEl.value = activeNim;
+  if (titleEl && seminarTitle) {
+    titleEl.textContent = `Cocokkan email resmi Koha / pendaftaran untuk membuka akses pada kegiatan "${seminarTitle}".`;
+  }
+  if (emailEl) {
+    emailEl.value = '';
+    setTimeout(() => emailEl.focus(), 150);
+  }
+  overlay?.classList.add('open');
+}
+
+function closeVerifyOwnerModal() {
+  document.getElementById('seminarVerifyOverlay')?.classList.remove('open');
+}
+
+function openEditEmailModal() {
+  const overlay = document.getElementById('seminarEditEmailOverlay');
+  const nimEl = document.getElementById('editEmailNim');
+  const emailEl = document.getElementById('editEmailInput');
+  const activeNim = (currentMemberInfo?.member_id || document.getElementById('nimInput')?.value || '').trim().toUpperCase();
+  if (!activeNim) return;
+
+  if (nimEl) nimEl.value = activeNim;
+  if (emailEl) {
+    emailEl.value = currentMemberInfo?.email || '';
+    setTimeout(() => {
+      emailEl.focus();
+      emailEl.select();
+    }, 150);
+  }
+  overlay?.classList.add('open');
+}
+
+function closeEditEmailModal() {
+  document.getElementById('seminarEditEmailOverlay')?.classList.remove('open');
+}
+
+async function submitEditSeminarEmail(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btnSubmitEditEmail');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+  }
+
+  const memberId = document.getElementById('editEmailNim')?.value.trim() || '';
+  const email = document.getElementById('editEmailInput')?.value.trim() || '';
+
+  try {
+    const res = await fetch('/api/seminar/update-email/', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken(),
+      },
+      body: JSON.stringify({ member_id: memberId, email }),
+    });
+    const data = await res.json();
+    if (data.success) {
+      showToast(ICONS.checkCircle(20, 'var(--green)'), data.message || 'Email diperbarui.', 3500);
+      closeEditEmailModal();
+      await loadSeminars();
+    } else {
+      showToast(ICONS.closeCircle(20, 'var(--red)'), data.error || 'Gagal memperbarui email.', 4000);
+    }
+  } catch (err) {
+    console.error('Update email failed:', err);
+    showToast(ICONS.closeCircle(20, 'var(--red)'), 'Terjadi kesalahan jaringan.', 3500);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+async function submitVerifyOwner(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btnSubmitVerifyOwner');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Memverifikasi...';
+  }
+
+  const memberId = document.getElementById('verifyNim')?.value.trim() || '';
+  const email = document.getElementById('verifyEmail')?.value.trim() || '';
+
+  try {
+    const res = await fetch('/api/seminar/verify-owner/', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken(),
+      },
+      body: JSON.stringify({ member_id: memberId, email }),
+    });
+    const data = await res.json();
+    if (data.success) {
+      showToast(ICONS.checkCircle(20, 'var(--green)'), data.message || 'Verifikasi berhasil.', 3500);
+      closeVerifyOwnerModal();
+      await loadSeminars();
+    } else {
+      showToast(ICONS.closeCircle(20, 'var(--red)'), data.error || 'Verifikasi gagal.', 4000);
+    }
+  } catch (err) {
+    console.error('Owner verification failed:', err);
+    showToast(ICONS.closeCircle(20, 'var(--red)'), 'Terjadi kesalahan jaringan saat verifikasi.', 3500);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
 function bindEvents() {
   document.getElementById('semNimForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -495,6 +674,7 @@ function bindEvents() {
   });
   document.getElementById('btnCheckStatus')?.addEventListener('click', loadSeminars);
   document.getElementById('semClearNimBtn')?.addEventListener('click', clearMemberNim);
+  document.getElementById('semEditEmailBtn')?.addEventListener('click', openEditEmailModal);
 
   document.getElementById('seminarModeFilters')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.sem-filter-btn[data-mode]');
@@ -507,6 +687,17 @@ function bindEvents() {
   });
 
   document.getElementById('seminarContainer')?.addEventListener('click', (e) => {
+    const certLink = e.target.closest('[data-action="download-cert"]');
+    if (certLink) {
+      e.preventDefault();
+      downloadCertificateFile(certLink);
+      return;
+    }
+    const verifyBtn = e.target.closest('[data-action="open-verify"]');
+    if (verifyBtn) {
+      openVerifyOwnerModal(verifyBtn.dataset.semTitle);
+      return;
+    }
     const regBtn = e.target.closest('[data-action="open-reg"]');
     if (regBtn) {
       openRegModal(regBtn.dataset.semId, regBtn.dataset.semTitle);
@@ -520,30 +711,51 @@ function bindEvents() {
 
   document.getElementById('btnCloseRegModal')?.addEventListener('click', closeRegModal);
   document.getElementById('btnCloseClaimModal')?.addEventListener('click', closeClaimModal);
+  document.getElementById('btnCloseVerifyModal')?.addEventListener('click', closeVerifyOwnerModal);
+  document.getElementById('btnCloseEditEmailModal')?.addEventListener('click', closeEditEmailModal);
   document.getElementById('seminarRegOverlay')?.addEventListener('click', (e) => {
     if (e.target === e.currentTarget) closeRegModal();
   });
   document.getElementById('seminarClaimOverlay')?.addEventListener('click', (e) => {
     if (e.target === e.currentTarget) closeClaimModal();
   });
+  document.getElementById('seminarVerifyOverlay')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeVerifyOwnerModal();
+  });
+  document.getElementById('seminarEditEmailOverlay')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeEditEmailModal();
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeRegModal();
       closeClaimModal();
+      closeVerifyOwnerModal();
+      closeEditEmailModal();
     }
   });
 
   document.getElementById('seminarRegForm')?.addEventListener('submit', submitSeminarRegistration);
   document.getElementById('quickClaimForm')?.addEventListener('submit', submitQuickClaim);
+  document.getElementById('verifyOwnerForm')?.addEventListener('submit', submitVerifyOwner);
+  document.getElementById('editSeminarEmailForm')?.addEventListener('submit', submitEditSeminarEmail);
 
-  const regNim = document.getElementById('regNim');
-  if (regNim) {
+  const regEmailInput = document.getElementById('regEmail');
+  regEmailInput?.addEventListener('input', () => {
+    regEmailEditedManually = true;
+  });
+
+  const regNimInput = document.getElementById('regNim');
+  if (regNimInput) {
     let debounceTimer = null;
-    regNim.addEventListener('input', () => {
+    regNimInput.addEventListener('input', () => {
       clearTimeout(debounceTimer);
-      const val = regNim.value.trim();
-      if (!val) return;
-      debounceTimer = setTimeout(() => lookupKohaEmail(val), 400);
+      regEmailEditedManually = false;
+      const val = regNimInput.value.trim();
+      if (!val) {
+        if (regEmailInput) regEmailInput.value = '';
+        return;
+      }
+      debounceTimer = setTimeout(() => lookupKohaEmail(val), 350);
     });
   }
 }

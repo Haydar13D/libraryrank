@@ -51,7 +51,7 @@
 /* Top 3 Nominations Bento */
 .nominations-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 28px;
 }
@@ -64,6 +64,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   transition: border-color 0.12s ease;
 }
 
@@ -150,7 +151,7 @@
 /* Engineered Stepped Podium */
 .podium-wrap {
   display: grid;
-  grid-template-columns: 1fr 1.15fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr);
   align-items: end;
   gap: 10px;
   margin: 16px auto 28px;
@@ -161,6 +162,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  min-width: 0;
   cursor: pointer;
   transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -457,12 +459,12 @@
 /* Sub-ranking 3-column grid & Books */
 .sub-rank-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 16px;
 }
 
 .sub-rank-grid--wide {
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
 }
 
 .sub-rank-grid .section-card {
@@ -575,7 +577,7 @@
 
 @media (max-width: 768px) {
   .nominations-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .leaderboard-list-header,
   .lb-item {
@@ -585,6 +587,63 @@
 }
 
 @media (max-width: 640px) {
+  .tab-nav {
+    width: 100%;
+  }
+  .tab-btn {
+    min-height: 36px;
+    padding: 7px 12px;
+  }
+  .podium-wrap {
+    gap: 6px;
+    margin: 14px auto 20px;
+  }
+  .podium-avatar {
+    width: 44px;
+    height: 44px;
+    font-size: 0.95rem;
+  }
+  .podium-item.first .podium-avatar {
+    width: 54px;
+    height: 54px;
+    font-size: 1.15rem;
+  }
+  .podium-name {
+    font-size: 0.78rem;
+  }
+  .podium-dept {
+    font-size: 0.68rem;
+    margin-bottom: 6px;
+  }
+  .podium-base {
+    padding: 10px 6px;
+    gap: 6px;
+  }
+  .podium-item.first .podium-base {
+    height: 140px;
+  }
+  .podium-item.second .podium-base {
+    height: 112px;
+  }
+  .podium-item.third .podium-base {
+    height: 90px;
+  }
+  .podium-xp-pill {
+    font-size: 0.72rem;
+    padding: 3px 6px;
+  }
+  .book-bar-track,
+  .fac-bar-track {
+    width: 64px;
+  }
+  .book-bar-wrap {
+    gap: 6px;
+  }
+  .book-count,
+  .fac-count {
+    min-width: 28px;
+    font-size: 0.78rem;
+  }
   .leaderboard-list-header,
   .lb-item {
     grid-template-columns: 36px minmax(0, 1fr) auto;
@@ -604,5 +663,21 @@
   }
   .lb-sub-dept {
     display: inline;
+  }
+}
+
+@media (max-width: 480px) {
+  .podium-item.first .podium-base {
+    height: 124px;
+  }
+  .podium-item.second .podium-base {
+    height: 100px;
+  }
+  .podium-item.third .podium-base {
+    height: 82px;
+  }
+  .book-bar-track,
+  .fac-bar-track {
+    width: 48px;
   }
 }

@@ -50,7 +50,16 @@ h1, h2, h3, h4 {
 
 #nav-sidebar-inner a {
   border-radius: 9px !important;
+  height: auto !important;
+  min-height: 38px;
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+  line-height: 1.35 !important;
   transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+#nav-sidebar-inner a .material-symbols-outlined {
+  flex-shrink: 0;
 }
 
 #nav-sidebar-inner a.active,
@@ -61,10 +70,16 @@ h1, h2, h3, h4 {
   font-weight: 600 !important;
 }
 
-#nav-sidebar-inner a.active span,
-#nav-sidebar-inner a[aria-current="page"] span,
-#nav-sidebar-inner a.text-primary-600 span {
+#nav-sidebar-inner a.active > span:not([class*="bg-"]):not([class*="ml-auto"]),
+#nav-sidebar-inner a[aria-current="page"] > span:not([class*="bg-"]):not([class*="ml-auto"]),
+#nav-sidebar-inner a.text-primary-600 > span:not([class*="bg-"]):not([class*="ml-auto"]) {
   color: #FFFFFF !important;
+}
+
+#nav-sidebar-inner a.active .bg-red-100,
+#nav-sidebar-inner a.active .bg-primary-100 {
+  background-color: #FFFFFF !important;
+  color: var(--admin-navy) !important;
 }
 
 header.border-b,
@@ -116,6 +131,35 @@ button[type="submit"].bg-primary-600:hover {
 .dark .submit-row input.default:hover,
 .dark button[type="submit"].bg-primary-600:hover {
   background-color: #4F46E5 !important;
+}
+
+.adm-changelist-actions {
+  display: none;
+  margin-bottom: 12px;
+}
+
+#changelist-form:has(input.action-select:checked) .adm-changelist-actions,
+#changelist-form:has(input#action-toggle:checked) .adm-changelist-actions {
+  display: flex;
+  width: 100%;
+}
+
+#changelist-actions {
+  width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+
+#changelist-actions > div {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  background-color: var(--admin-navy) !important;
+  padding: 8px 12px !important;
+}
+
+#changelist-actions select[name="action"] {
+  min-width: 240px;
+  max-width: 100%;
 }
 
 #nav-sidebar-inner .bg-primary-600,
@@ -601,15 +645,50 @@ button[type="submit"].bg-primary-600:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .adm-workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-workspace > *,
+  .adm-card {
+    min-width: 0;
   }
 }
 
 @media (max-width: 640px) {
   .adm-kpi-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .results {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .adm-hero {
-    padding: 18px;
+    padding: 18px 16px;
+    gap: 16px;
+  }
+  .adm-hero-title {
+    font-size: 1.3rem;
+  }
+  .adm-hero-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .adm-hero-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 42px;
+  }
+  .adm-list-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .adm-shortcut-grid {
+    grid-template-columns: 1fr;
+  }
+  .adm-shortcut {
+    min-height: 44px;
   }
 }

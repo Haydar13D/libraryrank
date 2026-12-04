@@ -1,6 +1,8 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.utils import timezone
+from django.utils.crypto import get_random_string
 from datetime import timedelta, date
 import uuid
 import csv
@@ -400,6 +402,18 @@ class RedemptionClaim(models.Model):
 # 5. SEMINAR MODULE
 # ==========================================
 
+SEMINAR_CLAIM_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+
+
+def generate_unique_seminar_claim_code(length=6):
+    """Generate a readable uppercase code omitting visually ambiguous glyphs (0/O, 1/I)."""
+    for _ in range(25):
+        candidate = get_random_string(length, allowed_chars=SEMINAR_CLAIM_CODE_CHARS)
+        if not Seminar.objects.filter(claim_code=candidate).exists():
+            return candidate
+    raise RuntimeError("Unable to generate a unique seminar claim code.")
+
+
 class Seminar(models.Model):
     CATEGORY_CHOICES = [
         ('seminar', 'Seminar'),
@@ -455,7 +469,12 @@ class Seminar(models.Model):
     registration_close = models.DateTimeField(help_text="Tanggal Ditutup Pendaftaran")
     points_register = models.IntegerField(default=2, help_text="Poin untuk mendaftar")
     points_attend = models.IntegerField(default=15, help_text="Poin untuk kehadiran")
-    claim_code = models.CharField(max_length=50, unique=True, help_text="Kode Unik Klaim Kehadiran (misal: UMS-SEM-XYZ)")
+    claim_code = models.CharField(
+        max_length=50,
+        unique=True,
+        blank=True,
+        help_text="Kode klaim kehadiran (dibuat acak otomatis 6 karakter saat seminar dibuat)",
+    )
     claim_code_active = models.BooleanField(default=False, help_text="Apakah klaim kehadiran sedang aktif")
     # --- E-CERTIFICATE SETTINGS ---
     cert_template = models.ImageField(
@@ -464,12 +483,27 @@ class Seminar(models.Model):
         null=True,
         help_text="Template Desain Sertifikat Kosong (Format PNG/JPG/WebP, disarankan A4 Landscape resolusi 1920x1080 atau lebih besar)"
     )
+    cert_name_pos_x = models.IntegerField(
+        default=50,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Posisi horizontal X Nama Peserta (0-100%, 50% = tengah)"
+    )
     cert_name_pos_y = models.IntegerField(default=560, help_text="Posisi vertikal Y untuk Nama Peserta (dalam pixel)")
     cert_name_font_size = models.IntegerField(default=52, help_text="Ukuran Font Nama Peserta (pt/px)")
     cert_name_color = models.CharField(max_length=20, default="#1e293b", help_text="Warna teks Nama Peserta (Hex: misal #000000 atau #1e293b)")
     cert_show_nim = models.BooleanField(default=True, help_text="Tampilkan teks NIM di bawah nama peserta")
+    cert_nim_pos_x = models.IntegerField(
+        default=50,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Posisi horizontal X NIM Peserta (0-100%, 50% = tengah)"
+    )
     cert_nim_pos_y = models.IntegerField(default=630, help_text="Posisi vertikal Y untuk NIM Peserta (dalam pixel)")
     cert_number_template = models.CharField(max_length=150, blank=True, null=True, help_text="Format Nomor Sertifikat (Contoh: UMS/LIB-SEM/2026/{num:03d} atau nomor statis panitia)")
+    cert_number_pos_x = models.IntegerField(
+        default=50,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Posisi horizontal X Nomor Sertifikat (0-100%, 50% = tengah)"
+    )
     cert_number_pos_y = models.IntegerField(default=320, help_text="Posisi vertikal Y untuk Nomor Sertifikat (dalam pixel)")
     cert_font_family = models.CharField(
         max_length=50,
@@ -494,6 +528,10 @@ class Seminar(models.Model):
         return f"{self.title} ({self.date.strftime('%d %b %Y')})"
 
     def save(self, *args, **kwargs):
+        self.claim_code = (self.claim_code or '').strip().upper()
+        if not self.claim_code:
+            self.claim_code = generate_unique_seminar_claim_code()
+
         if self.image and not getattr(self.image, '_committed', True):
             try:
                 from PIL import Image
@@ -530,7 +568,8 @@ class SeminarRegistration(models.Model):
     ]
     seminar = models.ForeignKey(Seminar, on_delete=models.CASCADE, related_name='registrations')
     member_id = models.CharField(max_length=50, db_index=True, help_text="NIM / Cardnumber")
-    email = models.EmailField(max_length=254, help_text="Email Mahasiswa saat mendaftar")
+    email = models.EmailField(max_length=254, blank=True, default='', help_text="Email peserta (kosongkan untuk memakai email utama Koha; isi email baru jika email Koha tidak aktif)")
+    email_manual = models.BooleanField(default=False, help_text="Aktif jika email diubah manual oleh admin atau peserta (menggantikan email Koha)")
     registered_at = models.DateTimeField(auto_now_add=True)
     attended_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='registered')
@@ -538,6 +577,7 @@ class SeminarRegistration(models.Model):
     # E-Certificate fields
     certificate_number = models.CharField(max_length=150, blank=True, null=True, help_text="Nomor Sertifikat Peserta")
     certificate_pdf = models.FileField(upload_to='certificates/', blank=True, null=True, help_text="File PDF E-Sertifikat Peserta")
+    certificate_sent_at = models.DateTimeField(null=True, blank=True, help_text="Waktu e-sertifikat dikirim ke email peserta")
 
     class Meta:
         ordering = ['-registered_at']
@@ -614,23 +654,22 @@ class SeminarUpload(models.Model):
 
         super().save(*args, **kwargs)
         
-        if not self.processed and (self.csv_file or self.manual_input):
+        if self.csv_file or self.manual_input:
             try:
                 points = self.points if self.points is not None else (2 if self.target_status == 'registered' else 15)
                 event_title = self.seminar.title if self.seminar else (self.title or "Seminar")
-                
+
                 cardnumbers = []
-                
+
                 # 1. Process CSV file if uploaded
                 if self.csv_file:
                     try:
                         self.csv_file.open('r')
                         file_content = self.csv_file.read()
-                        
-                        # Handle bytes or string
+
                         if isinstance(file_content, bytes):
                             file_content = file_content.decode('utf-8-sig')
-                            
+
                         csv_reader = csv.reader(io.StringIO(file_content))
                         for row in csv_reader:
                             if row and row[0].strip():
@@ -639,7 +678,7 @@ class SeminarUpload(models.Model):
                                     cardnumbers.append(cardnumber.upper())
                     finally:
                         self.csv_file.close()
-                        
+
                 # 2. Process manual textbox input if provided
                 if self.manual_input:
                     for line in self.manual_input.splitlines():
@@ -647,22 +686,29 @@ class SeminarUpload(models.Model):
                             cnum = part.strip()
                             if cnum and cnum.lower() not in ['nim', 'cardnumber', 'id', 'npm', 'username', 'no']:
                                 cardnumbers.append(cnum.upper())
-                                
-                # Remove duplicates preserving order
+
                 unique_cardnumbers = list(dict.fromkeys(cardnumbers))
-                
-                if unique_cardnumbers:
+
+                if unique_cardnumbers and (self.seminar or not self.processed):
+                    from .cert_utils import generate_certificate_pdf, resolve_koha_borrowers_bulk
+
+                    koha_map = resolve_koha_borrowers_bulk(unique_cardnumbers)
+                    local_members = {
+                        m.member_id.strip().upper(): m
+                        for m in Member.objects.filter(member_id__in=unique_cardnumbers)
+                    }
+
                     transactions = []
                     now = timezone.now()
                     for cardnumber in unique_cardnumbers:
-                        member = Member.objects.filter(member_id__iexact=cardnumber).first()
-                        member_name = member.name if member else cardnumber
-                        member_email = member.email if (member and member.email) else f"{cardnumber.lower()}@student.ums.ac.id"
+                        member = local_members.get(cardnumber)
+                        koha_name, koha_email = koha_map.get(cardnumber, (None, None))
+                        member_name = koha_name or (member.name if member else cardnumber)
+                        member_email = koha_email or (member.email.strip() if member and member.email else '')
 
                         if self.target_status == 'registered':
-                            # Mode Daftarkan Peserta Baru: jangan timpa peserta yang sudah terdaftar/hadir
                             if self.seminar:
-                                _, created = SeminarRegistration.objects.get_or_create(
+                                reg, created = SeminarRegistration.objects.get_or_create(
                                     seminar=self.seminar,
                                     member_id=cardnumber,
                                     defaults={
@@ -670,6 +716,9 @@ class SeminarUpload(models.Model):
                                         'email': member_email,
                                     }
                                 )
+                                if not created and member_email and not reg.email and not reg.email_manual:
+                                    reg.email = member_email
+                                    reg.save(update_fields=['email'])
                                 if created and points > 0:
                                     transactions.append(PointTransaction(
                                         cardnumber=cardnumber,
@@ -677,7 +726,7 @@ class SeminarUpload(models.Model):
                                         transaction_type='seminar',
                                         description=f"Pendaftaran Seminar (Admin): {event_title}"
                                     ))
-                            elif points > 0:
+                            elif not self.processed and points > 0:
                                 transactions.append(PointTransaction(
                                     cardnumber=cardnumber,
                                     amount=points,
@@ -685,72 +734,56 @@ class SeminarUpload(models.Model):
                                     description=f"Pendaftaran Seminar (Admin): {event_title}"
                                 ))
                         else:
-                            # Mode Presensi & Peserta Susulan (Hadir)
-                            transactions.append(PointTransaction(
-                                cardnumber=cardnumber,
-                                amount=points,
-                                transaction_type='seminar',
-                                description=f"Peserta Seminar: {event_title}"
-                            ))
                             if self.seminar:
+                                existing = SeminarRegistration.objects.filter(
+                                    seminar=self.seminar,
+                                    member_id=cardnumber,
+                                ).first()
+                                needs_attend_points = existing is None or existing.status != 'attended'
+
+                                defaults = {
+                                    'status': 'attended',
+                                    'attended_at': existing.attended_at if (existing and existing.attended_at) else now,
+                                }
+                                if member_email and not (existing and existing.email_manual and existing.email):
+                                    defaults['email'] = member_email
+
                                 reg, _ = SeminarRegistration.objects.update_or_create(
                                     seminar=self.seminar,
                                     member_id=cardnumber,
-                                    defaults={
-                                        'status': 'attended',
-                                        'attended_at': now,
-                                        'email': member_email,
-                                    }
+                                    defaults=defaults,
                                 )
-                                
-                                # Generate certificate & send email automatically
-                                if self.seminar.cert_template:
+
+                                if needs_attend_points and points > 0:
+                                    transactions.append(PointTransaction(
+                                        cardnumber=cardnumber,
+                                        amount=points,
+                                        transaction_type='seminar',
+                                        description=f"Peserta Seminar: {event_title}"
+                                    ))
+
+                                if self.seminar.cert_template and not reg.certificate_pdf:
                                     try:
-                                        from .cert_utils import generate_certificate_pdf, send_certificate_email
                                         generate_certificate_pdf(reg, member_name=member_name)
-                                        send_certificate_email(reg, member_name=member_name)
                                     except Exception as cert_err:
                                         print(f"Error auto-generating certificate for {cardnumber}: {cert_err}")
-                                else:
-                                    # Fallback email confirmation without certificate
-                                    try:
-                                        from django.core.mail import send_mail
-                                        from django.conf import settings
-                                        subject = f"[UMSLibrary] Konfirmasi Kehadiran Seminar Berhasil - {self.seminar.title}"
-                                        message = f"""Halo {member_name},
-
-Selamat! Konfirmasi kehadiran Anda untuk seminar berikut telah berhasil diproses:
-
-• Judul Seminar : {self.seminar.title}
-• Tanggal/Waktu : {self.seminar.date.strftime('%d %B %Y %H:%M')}
-• Poin Tambahan : +{points} XP (Kehadiran)
-
-Terima kasih telah berpartisipasi dalam kegiatan UMSLibrary!
-
-Salam Hangat,
-Team UMSLibrary
-"""
-                                        send_mail(
-                                            subject,
-                                            message,
-                                            settings.DEFAULT_FROM_EMAIL or 'noreply@ums.ac.id',
-                                            [reg.email],
-                                            fail_silently=True
-                                        )
-                                    except Exception:
-                                        pass
+                            elif not self.processed and points > 0:
+                                transactions.append(PointTransaction(
+                                    cardnumber=cardnumber,
+                                    amount=points,
+                                    transaction_type='seminar',
+                                    description=f"Peserta Seminar: {event_title}"
+                                ))
 
                     if transactions:
                         PointTransaction.objects.bulk_create(transactions)
-                
+
                 self.processed = True
                 super().save(update_fields=['processed', 'points', 'title'])
-                
-                # Clear leaderboard cache automatically
+
                 from django.core.cache import cache
                 cache.clear()
             except Exception as e:
-                # Log error or print
                 print(f"Error processing Seminar Input: {e}")
 
 

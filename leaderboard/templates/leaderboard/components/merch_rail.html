@@ -57,7 +57,7 @@
 
   <div class="arena-catalog-track" id="merchCarouselTrack">
     {% for reward in rewards %}
-    <div class="merch-slide arena-catalog-slide" data-id="{{ reward.id }}" data-name="{{ reward.name }}"
+    <button type="button" class="merch-slide arena-catalog-slide" data-id="{{ reward.id }}" data-name="{{ reward.name }}"
       data-cost="{{ reward.points_cost }}" data-stock="{{ reward.stock }}">
       <div class="merch-img-wrap">
         {% if reward.image_url %}
@@ -68,12 +68,9 @@
         {% endif %}
       </div>
       <div class="merch-title">{{ reward.name }}</div>
-      <div class="merch-cost">
-        {% ui_icon 'star' 13 2 %}
-        {{ reward.points_cost }} XP
-      </div>
+      <div class="merch-cost">{{ reward.points_cost }} XP</div>
       <div class="merch-stock">Tersedia: {{ reward.stock }} unit</div>
-    </div>
+    </button>
     {% empty %}
     <div class="arena-merch-empty">Belum ada merchandise yang tersedia untuk penukaran.</div>
     {% endfor %}

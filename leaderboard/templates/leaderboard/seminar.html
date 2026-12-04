@@ -12,11 +12,6 @@
   <!-- LEFT RAIL: Compact Hero + UMS Navy Status/Lookup Card + Quick Guide -->
   <aside class="arena-rail">
     <div class="arena-hero">
-      <div class="arena-eyebrow">
-        {% ui_icon 'book_open' 13 '2.2' %}
-        AKADEMIK &amp; LITERASI · UMS LIBRARY
-      </div>
-
       <h1 class="arena-title">Agenda Seminar &amp; <span>Workshop XP.</span></h1>
       <p class="arena-subtitle">
         Ikuti kegiatan ilmiah perpustakaan, kumpulkan poin XP untuk klasemen &amp; saldo belanja, serta peroleh e-sertifikat resmi secara instan.
@@ -56,6 +51,13 @@
           </button>
         </div>
 
+        <div id="semMemberEmailRow" style="display:none; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.12); font-size:0.74rem; color:#CBD5E1;">
+          <span id="semMemberEmailText" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">-</span>
+          <button type="button" id="semEditEmailBtn" class="sem-rail-clear-btn" title="Ganti email seminar jika email lama tidak aktif">
+            Edit Email
+          </button>
+        </div>
+
         <div class="wallet-metrics-grid">
           <div class="wallet-metric-box" id="semStatReg">
             <div class="wallet-metric-label">TERDAFTAR</div>
@@ -71,34 +73,15 @@
       </div>
     </div>
 
-    <!-- Compact How-It-Works Card -->
+    <!-- Compact Operational Notes Card -->
     <div class="arena-merch-card sem-howto-card">
       <div class="arena-merch-head">
-        <span class="arena-merch-title">Alur Klaim Poin &amp; E-Sertifikat</span>
+        <span class="arena-merch-title">Ketentuan Poin &amp; E-Sertifikat</span>
       </div>
-      <div class="sem-howto-list">
-        <div class="sem-howto-step">
-          <span class="sem-howto-num">1</span>
-          <div class="sem-howto-text">
-            <strong>Daftar Acara</strong>
-            <span>Pilih agenda &amp; masukkan NIM + email terdaftar (+2 XP).</span>
-          </div>
-        </div>
-        <div class="sem-howto-step">
-          <span class="sem-howto-num">2</span>
-          <div class="sem-howto-text">
-            <strong>Presensi Akhir Sesi</strong>
-            <span>Masukkan kode kehadiran dari panitia langsung di kartu acara.</span>
-          </div>
-        </div>
-        <div class="sem-howto-step">
-          <span class="sem-howto-num">3</span>
-          <div class="sem-howto-text">
-            <strong>XP &amp; Sertifikat Otomatis</strong>
-            <span>Poin XP masuk ke klasemen &amp; e-sertifikat PDF siap diunduh.</span>
-          </div>
-        </div>
-      </div>
+      <ul class="sem-notes-list">
+        <li>Daftar langsung pada kartu agenda menggunakan NIM atau UNIID untuk mendapatkan poin pendaftaran (+2 XP).</li>
+        <li>Saat sesi berakhir, masukkan kode presensi dari panitia di kartu yang sama untuk klaim XP kehadiran dan unduh e-sertifikat PDF.</li>
+      </ul>
     </div>
   </aside>
 
@@ -116,8 +99,9 @@
       </div>
 
       <div class="sem-search-wrap sem-arena-search">
-        {% ui_icon 'search' 14 2 %}
-        <input type="text" id="semSearchInput" class="sem-search-input" placeholder="Cari judul atau narasumber...">
+        {% ui_icon 'search' 16 '2.1' %}
+        <input type="text" id="semSearchInput" class="sem-search-input"
+          placeholder="Cari seminar, workshop, atau narasumber…">
       </div>
     </div>
 

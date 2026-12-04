@@ -27,6 +27,9 @@ urlpatterns = [
     # Seminar routes
     path('seminar/', views.seminar_page, name='seminar_page'),
     path('api/seminar/list/', views.api_seminar_list, name='api_seminar_list'),
+    path('api/seminar/lookup-email/', views.api_seminar_lookup_email, name='api_seminar_lookup_email'),
+    path('api/seminar/verify-owner/', views.api_seminar_verify_owner, name='api_seminar_verify_owner'),
+    path('api/seminar/update-email/', views.api_seminar_update_email, name='api_seminar_update_email'),
     path('api/seminar/register/', views.api_register_seminar, name='api_register_seminar'),
     path('api/seminar/claim/', views.api_claim_seminar_attendance, name='api_claim_seminar_attendance'),
     path('api/admin/badges/', views.api_admin_badges, name='api_admin_badges'),

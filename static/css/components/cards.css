@@ -10,6 +10,8 @@
   gap: 14px;
   border: 1px solid #23256B;
   box-shadow: 0 6px 20px rgba(47, 49, 133, 0.14);
+  min-width: 0;
+  width: 100%;
 }
 
 [data-theme="dark"] .arena-wallet-card {
@@ -237,6 +239,8 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  width: 100%;
 }
 
 .arena-catalog-card {
@@ -397,12 +401,20 @@
   transition: border-color 0.12s ease, background 0.12s ease, transform 0.12s ease;
   display: flex;
   flex-direction: column;
+  text-align: left;
+  font-family: inherit;
+  width: 100%;
 }
 
 .merch-slide:hover {
   border-color: var(--border-active);
   background: var(--surface3);
   transform: translateY(-2px);
+}
+
+.merch-slide:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .arena-catalog-slide {
@@ -463,5 +475,57 @@
   .arena-catalog-slide {
     flex: 0 0 180px;
     min-width: 180px;
+  }
+}
+
+@media (max-width: 640px) {
+  .arena-wallet-card,
+  .arena-merch-card,
+  .arena-catalog-card {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .arena-merch-item {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+  .arena-catalog-nav {
+    display: none;
+  }
+  .arena-catalog-track {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    overflow: visible;
+    padding-bottom: 0;
+  }
+  .arena-catalog-slide {
+    flex: none;
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .wallet-metrics-grid {
+    gap: 8px;
+  }
+  .wallet-metric-box {
+    padding: 10px 12px;
+  }
+  .wallet-metric-val {
+    font-size: 1.25rem;
+  }
+  .wallet-actions-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .wallet-btn {
+    min-height: 42px;
+    height: auto;
+    padding: 10px 14px;
+  }
+  .merch-img-wrap {
+    height: 88px;
   }
 }

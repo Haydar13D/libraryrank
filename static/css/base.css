@@ -199,3 +199,15 @@ h6,
     opacity: 0.95;
   }
 }
+
+@media (max-width: 640px) {
+  .section-card {
+    padding: 14px 12px;
+    border-radius: 14px;
+    margin-bottom: 16px;
+  }
+  .section-header {
+    margin-bottom: 12px;
+    gap: 8px;
+  }
+}

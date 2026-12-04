@@ -352,7 +352,7 @@ UNFOLD = {
                         "badge": "leaderboard.badges.get_pending_registrations",
                     },
                     {
-                        "title": "Daftar & Presensi Peserta",
+                        "title": "Input Daftar & Presensi Peserta Manual",
                         "icon": "upload_file",
                         "link": reverse_lazy("admin:leaderboard_seminarupload_changelist"),
                     },

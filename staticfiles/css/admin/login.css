@@ -95,3 +95,19 @@
 .dark .sso-card-foot {
   color: #64748B;
 }
+
+@media (max-width: 480px) {
+  .admin-login-eyebrow {
+    font-size: 0.64rem;
+    padding: 4px 8px;
+    white-space: normal;
+    text-align: center;
+  }
+  .sso-card {
+    padding: 20px 16px !important;
+  }
+  .sso-cta-btn {
+    min-height: 46px;
+    font-size: 0.9rem;
+  }
+}

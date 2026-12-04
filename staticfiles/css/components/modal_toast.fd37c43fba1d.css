@@ -1,0 +1,233 @@
+/* Shared modals, seminar forms inside modals, guide modal grid, and toast notification */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
+  z-index: 1000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal-overlay.open {
+  display: flex;
+}
+
+.modal-card,
+.modal,
+.sem-modal-box {
+  background: var(--surface);
+  border: 1px solid var(--border-active);
+  border-radius: var(--radius-lg);
+  width: 100%;
+  max-width: 500px;
+  max-height: 90vh;
+  overflow-y: auto;
+  position: relative;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+  padding: 28px 24px;
+  animation: semFadeIn 0.2s ease;
+}
+
+.sem-modal-box--sm {
+  max-width: 480px;
+}
+
+.modal-close-btn,
+.modal-close,
+.sem-modal-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+  font-size: 0.95rem;
+  z-index: 10;
+}
+
+.modal-close-btn:hover,
+.modal-close:hover,
+.sem-modal-close:hover {
+  color: var(--text);
+  border-color: var(--border-active);
+  background: var(--surface3);
+}
+
+.sem-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding-right: 34px;
+}
+
+.sem-modal-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sem-modal-badge--green {
+  background: var(--green);
+}
+
+.sem-modal-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.sem-modal-desc {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.88rem;
+  margin: 14px 0 18px;
+  line-height: 1.45;
+  background: var(--surface2);
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+
+.sem-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sem-modal-hint {
+  font-size: 0.74rem;
+  color: var(--muted);
+  margin-top: 6px;
+  display: block;
+  line-height: 1.4;
+}
+
+.sem-modal-submit {
+  margin-top: 4px;
+  height: 46px;
+}
+
+.sem-form-label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+
+.sem-form-input {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 0.88rem;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.sem-form-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(47, 49, 133, 0.1);
+}
+
+.sem-code-input {
+  text-align: center;
+  font-size: 1.15rem;
+  letter-spacing: 0.2em;
+  font-weight: 800;
+  text-transform: uppercase;
+  font-family: var(--font-heading);
+}
+
+.guide-levels-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 10px;
+}
+
+/* Toast Notification */
+.toast-wrap,
+.toast {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border-active);
+  border-radius: var(--radius-sm);
+  padding: 10px 16px;
+  display: none;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  z-index: 1200;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.toast-wrap.show,
+.toast.show {
+  display: flex;
+}
+
+@media (max-width: 640px) {
+  .modal-overlay {
+    padding: 10px;
+  }
+  .modal-overlay > div {
+    padding: 20px 16px;
+    max-height: 92vh;
+    overflow-y: auto;
+  }
+  .modal-close-btn,
+  .modal-close,
+  .sem-modal-close {
+    top: 14px;
+    right: 14px;
+    width: 38px;
+    height: 38px;
+  }
+  .sem-modal-title {
+    font-size: 1.02rem;
+  }
+  .sem-form-input {
+    font-size: 1rem;
+    min-height: 44px;
+  }
+  .sem-modal-submit {
+    min-height: 46px;
+  }
+  .toast-wrap,
+  .toast {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    padding: 10px 14px;
+    max-width: calc(100vw - 24px);
+  }
+}

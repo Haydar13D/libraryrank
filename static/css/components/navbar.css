@@ -33,6 +33,7 @@
   display: flex;
   align-items: center;
   gap: 16px;
+  min-width: 0;
 }
 
 .logo-lockup {
@@ -40,6 +41,7 @@
   align-items: center;
   gap: 10px;
   text-decoration: none;
+  min-width: 0;
 }
 
 .ums-logo-img {
@@ -47,6 +49,7 @@
   width: auto;
   object-fit: contain;
   border-radius: var(--radius-xs);
+  flex-shrink: 0;
 }
 
 .ums-logo-img.logo-light {
@@ -72,6 +75,9 @@ html[data-theme="dark"] .ums-logo-img.logo-dark {
   letter-spacing: -0.02em;
   color: var(--text);
   line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .header-nav {
@@ -320,6 +326,13 @@ html[data-theme="dark"] .ums-logo-img.logo-dark {
     flex-wrap: wrap;
     row-gap: 10px;
   }
+  .header-left {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .header-right {
+    flex-shrink: 0;
+  }
   .header-nav {
     order: 3;
     width: 100%;
@@ -328,17 +341,73 @@ html[data-theme="dark"] .ums-logo-img.logo-dark {
 }
 
 @media (max-width: 640px) {
+  .header-nav {
+    display: flex;
+    gap: 4px;
+  }
   .nav-link {
-    font-size: 0.75rem;
-    padding: 5px 10px;
+    flex: 1;
+    justify-content: center;
+    min-height: 36px;
+    font-size: 0.78rem;
+    padding: 6px 10px;
   }
   .auth-dropdown-trigger {
     max-width: 150px;
     padding: 4px 8px;
     font-size: 0.74rem;
   }
+  .auth-dropdown-menu {
+    max-width: calc(100vw - 24px);
+    min-width: 210px;
+  }
   .header-right .btn-admin.header-sso-login {
     font-size: 0.74rem;
     padding: 0 11px;
+  }
+}
+
+@media (max-width: 480px) {
+  .ums-header-inner {
+    padding: 10px 12px;
+    gap: 8px;
+    row-gap: 8px;
+  }
+  .logo-lockup {
+    gap: 8px;
+  }
+  .ums-logo-img {
+    height: 26px;
+  }
+  .brand-wordmark {
+    font-size: 0.94rem;
+  }
+  .brand-wordmark-suffix {
+    display: none;
+  }
+  .header-nav {
+    padding: 3px;
+  }
+  .nav-link {
+    font-size: 0.76rem;
+    padding: 6px 6px;
+  }
+  .header-right {
+    gap: 6px;
+  }
+  .header-btn-icon {
+    width: 34px;
+    height: 34px;
+  }
+  .auth-dropdown-trigger {
+    max-width: 168px;
+    height: 34px;
+    font-size: 0.74rem;
+    gap: 5px;
+  }
+  .header-right .btn-admin.header-sso-login {
+    height: 34px;
+    padding: 0 10px;
+    font-size: 0.72rem;
   }
 }

@@ -1,0 +1,113 @@
+/* Admin login screen (CAS SSO focal card + eyebrow) */
+
+.admin-login-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #EEF2FF;
+  border: 1px solid #C7D2FE;
+  color: #2F3185;
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.dark .admin-login-eyebrow {
+  background: #221C10;
+  border-color: #684511;
+  color: #FBBF24;
+}
+
+.admin-login-heading {
+  font-family: 'Manrope', 'Inter', sans-serif;
+}
+
+.admin-login-accent {
+  color: #2F3185;
+}
+
+.sso-card {
+  background: #2F3185;
+  border: 1px solid #23256B;
+  color: #FFFFFF;
+  box-shadow: 0 12px 28px rgba(47, 49, 133, 0.18);
+}
+
+.dark .sso-card {
+  background: #11131C;
+  border: 1px solid #23283B;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+.sso-card-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: #23256B;
+  color: #FDE68A;
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.dark .sso-card-pill {
+  background: #1E223A;
+  border: 1px solid #3730A3;
+  color: #A5B4FC;
+}
+
+.sso-card-desc {
+  color: #E0E7FF;
+}
+
+.dark .sso-card-desc {
+  color: #94A3B8;
+}
+
+.sso-cta-btn {
+  background: #FFFFFF;
+  color: #2F3185;
+}
+
+.sso-cta-btn:hover {
+  background: #F3F4F6;
+}
+
+.dark .sso-cta-btn {
+  background: #4338CA;
+  color: #FFFFFF;
+}
+
+.dark .sso-cta-btn:hover {
+  background: #4F46E5;
+}
+
+.sso-card-foot {
+  color: #C7D2FE;
+}
+
+.dark .sso-card-foot {
+  color: #64748B;
+}
+
+@media (max-width: 480px) {
+  .admin-login-eyebrow {
+    font-size: 0.64rem;
+    padding: 4px 8px;
+    white-space: normal;
+    text-align: center;
+  }
+  .sso-card {
+    padding: 20px 16px !important;
+  }
+  .sso-cta-btn {
+    min-height: 46px;
+    font-size: 0.9rem;
+  }
+}

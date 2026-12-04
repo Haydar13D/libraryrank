@@ -26,13 +26,13 @@
       <div>
         <label class="sem-form-label">Email Aktif / Pengiriman E-Sertifikat</label>
         <input type="email" id="regEmail" required placeholder="nama@student.ums.ac.id" class="sem-form-input" autocomplete="off">
-        <span class="sem-modal-hint">
-          Diisi otomatis dari email default Koha Anda jika tersedia. Jika email tersebut sudah tidak aktif, ganti langsung dengan email aktif Anda sendiri.
+        <span id="regEmailHint" class="sem-modal-hint">
+          Jika email Koha sudah tersedia dan masih aktif, Anda dapat memakainya atau langsung menggantinya dengan email aktif Anda sendiri.
         </span>
       </div>
 
-      <button type="submit" class="sem-btn-primary sem-modal-submit">
-        Konfirmasi &amp; Daftar Sekarang (+2 XP)
+      <button type="submit" id="btnSubmitReg" class="sem-btn-primary sem-modal-submit">
+        <span id="regSubmitBtnText">Konfirmasi &amp; Daftar Sekarang</span>
       </button>
     </form>
   </div>

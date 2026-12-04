@@ -671,21 +671,67 @@ def serve_protected_media(request, path):
     return static_serve(request, path, document_root=settings.MEDIA_ROOT)
 
 
-def api_seminar_lookup_email(request):
-    """Return Koha/Member default email so registration modal can prefill and let students edit it."""
+def _mask_email(email):
+    """Mask local part of an email address (e.g. 'budi@ums.ac.id' -> 'bu***@ums.ac.id')."""
+    raw = str(email or '').strip().lower()
+    if '@' not in raw:
+        return ''
+    local, domain = raw.split('@', 1)
+    if len(local) <= 2:
+        masked_local = (local[:1] or '*') + '*' * max(1, len(local) - 1)
+    else:
+        masked_local = local[:2] + '***'
+    return f"{masked_local}@{domain}"
+
+
+def _resolve_koha_or_local_member(member_id, create_if_missing=False):
+    """Return (member_obj, koha_name, koha_email) checking local Member then Koha borrowers."""
     from .cert_utils import resolve_koha_borrower_contact
 
+    mid = str(member_id or '').strip().upper()
+    if not mid:
+        return None, None, None
+
+    member_obj = Member.objects.filter(member_id__iexact=mid).first()
+    koha_name, koha_email = resolve_koha_borrower_contact(mid)
+
+    if not member_obj and create_if_missing and (koha_name or koha_email):
+        member_obj, _ = Member.objects.get_or_create(
+            member_id=mid,
+            defaults={
+                'name': koha_name or mid,
+                'email': (koha_email or '').strip().lower() or None,
+            },
+        )
+    return member_obj, koha_name, (koha_email.strip().lower() if koha_email and koha_email.strip() else None)
+
+
+def api_seminar_lookup_email(request):
+    """Return full Koha email for verified sessions, or masked hint for anonymous registration."""
     member_id = str(request.GET.get('member_id', '')).strip().upper()
     if not member_id:
-        return JsonResponse({'success': True, 'member_id': '', 'email': ''})
+        return JsonResponse({
+            'success': True,
+            'member_id': '',
+            'verified': False,
+            'email': '',
+            'has_default_email': False,
+            'masked_email': '',
+        })
 
-    _, koha_email = resolve_koha_borrower_contact(member_id)
-    if koha_email and koha_email.strip():
-        return JsonResponse({'success': True, 'member_id': member_id, 'email': koha_email.strip().lower()})
-
-    member_obj = Member.objects.filter(member_id__iexact=member_id).only('email').first()
+    is_verified = _is_seminar_member_verified(request, member_id)
+    member_obj, _, koha_email = _resolve_koha_or_local_member(member_id, create_if_missing=False)
     local_email = (member_obj.email or '').strip().lower() if member_obj and member_obj.email else ''
-    return JsonResponse({'success': True, 'member_id': member_id, 'email': local_email})
+    default_email = koha_email or local_email
+
+    return JsonResponse({
+        'success': True,
+        'member_id': member_id,
+        'verified': is_verified,
+        'email': default_email if is_verified else '',
+        'has_default_email': bool(default_email),
+        'masked_email': _mask_email(default_email),
+    })
 
 
 def api_seminar_verify_owner(request):
@@ -787,21 +833,17 @@ def api_seminar_list(request):
             (r.email.strip() for r in regs if r.email_manual and (r.email or '').strip()),
             None,
         )
-        member_obj = Member.objects.filter(member_id=member_id).first()
+        member_obj, koha_name, koha_email = _resolve_koha_or_local_member(member_id, create_if_missing=False)
         if member_obj:
             member_info = {
                 'member_id': member_obj.member_id,
-                'name': member_obj.name,
+                'name': koha_name or member_obj.name,
             }
             if identity_verified:
-                from .cert_utils import resolve_koha_borrower_contact
-                _, koha_email = resolve_koha_borrower_contact(member_id)
                 active_email = manual_reg_email or koha_email or (member_obj.email or '').strip()
                 if active_email:
                     member_info['email'] = active_email
-        elif registration_map:
-            from .cert_utils import resolve_koha_borrower_contact
-            koha_name, koha_email = resolve_koha_borrower_contact(member_id)
+        elif koha_name or koha_email or registration_map:
             member_info = {
                 'member_id': member_id,
                 'name': koha_name or member_id,
@@ -867,11 +909,11 @@ def api_seminar_list(request):
         'success': True,
         'seminars': seminar_list,
         'member': member_info,
+        'member_found': bool(member_info) if member_id else None,
         'identity_verified': identity_verified,
     })
 
 
-@csrf_exempt
 def api_register_seminar(request):
     """
     Registers a student to a seminar immediately without OTP,
@@ -892,16 +934,14 @@ def api_register_seminar(request):
     if not member_id or not seminar_id:
         return JsonResponse({'success': False, 'error': 'NIM dan ID Seminar harus diisi.'}, status=400)
         
-    # Validate member exists in the local database
-    member = Member.objects.filter(member_id=member_id).first()
+    # Validate member exists in local Member table or Koha borrowers (auto-syncing Koha patron if missing locally)
+    member, _, koha_email = _resolve_koha_or_local_member(member_id, create_if_missing=True)
     if not member:
-        return JsonResponse({'success': False, 'error': 'NIM Anda tidak terdaftar di database perpustakaan.'}, status=404)
+        return JsonResponse({'success': False, 'error': 'NIM Anda tidak terdaftar di Koha maupun database perpustakaan.'}, status=404)
 
     from django.core.exceptions import ValidationError
     from django.core.validators import validate_email
-    from .cert_utils import resolve_koha_borrower_contact
 
-    _, koha_email = resolve_koha_borrower_contact(member_id)
     default_email = (
         (koha_email or '').strip().lower()
         or ((member.email or '').strip().lower() if member and member.email else '')
@@ -1012,7 +1052,6 @@ Perpustakaan Universitas Muhammadiyah Surakarta
         return JsonResponse({'success': False, 'error': f"Gagal mendaftar: {str(e)}"}, status=500)
 
 
-@csrf_exempt
 def api_claim_seminar_attendance(request):
     """
     Claims attendance for a seminar using the claim code,

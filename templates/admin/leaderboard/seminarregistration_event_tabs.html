@@ -1,0 +1,234 @@
+{% if seminar_event_tabs %}
+<style>
+  .sr-event-tabs-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+  }
+  html.dark .sr-event-tabs-wrap {
+    background: #111827;
+    border-color: #1f2937;
+  }
+  .sr-event-tabs-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #6b7280;
+    margin-right: 4px;
+  }
+  html.dark .sr-event-tabs-label {
+    color: #9ca3af;
+  }
+  .sr-event-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 9999px;
+    border: 1px solid #d1d5db;
+    background: #f9fafb;
+    color: #374151;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+  .sr-event-tab:hover {
+    background: #eef2ff;
+    border-color: #c7d2fe;
+    color: #2f3185;
+  }
+  .sr-event-tab.is-active {
+    background: #2f3185;
+    border-color: #2f3185;
+    color: #ffffff;
+  }
+  html.dark .sr-event-tab {
+    background: #1f2937;
+    border-color: #374151;
+    color: #d1d5db;
+  }
+  html.dark .sr-event-tab.is-active {
+    background: #4f46e5;
+    border-color: #4f46e5;
+    color: #ffffff;
+  }
+  .sr-event-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(15, 23, 42, 0.08);
+    color: inherit;
+  }
+  .sr-event-tab.is-active .sr-event-tab-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+  }
+  .sr-group-row td {
+    background: #f1f5f9 !important;
+    border-top: 2px solid #cbd5e1 !important;
+    border-bottom: 1px solid #cbd5e1 !important;
+    padding: 9px 14px !important;
+  }
+  html.dark .sr-group-row td {
+    background: #1e293b !important;
+    border-top-color: #334155 !important;
+    border-bottom-color: #334155 !important;
+  }
+  .sr-group-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .sr-group-title-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .sr-group-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #1e293b;
+  }
+  html.dark .sr-group-title {
+    color: #f8fafc;
+  }
+  .sr-group-meta {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #475569;
+    background: #e2e8f0;
+    padding: 2px 8px;
+    border-radius: 9999px;
+  }
+  html.dark .sr-group-meta {
+    background: #334155;
+    color: #cbd5e1;
+  }
+  .sr-group-focus-link {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #2f3185;
+    text-decoration: none;
+    padding: 3px 9px;
+    border-radius: 6px;
+    border: 1px solid #c7d2fe;
+    background: #eef2ff;
+  }
+  .sr-group-focus-link:hover {
+    background: #e0e7ff;
+  }
+  html.dark .sr-group-focus-link {
+    color: #c7d2fe;
+    background: #312e81;
+    border-color: #4338ca;
+  }
+</style>
+
+<div class="sr-event-tabs-wrap" id="srEventTabsBar" role="navigation" aria-label="Kelompok Kegiatan Seminar">
+  <span class="sr-event-tabs-label">Kegiatan:</span>
+  <a href="{{ seminar_tabs_all_url }}" class="sr-event-tab {% if not active_seminar_filter_id %}is-active{% endif %}">
+    <span>Semua Kegiatan</span>
+    <span class="sr-event-tab-count">{{ seminar_tabs_total_count }}</span>
+  </a>
+  {% for tab in seminar_event_tabs %}
+    <a href="{{ tab.url }}" class="sr-event-tab {% if tab.is_active %}is-active{% endif %}" title="{{ tab.title }}{% if tab.date_label %} ({{ tab.date_label }}){% endif %} — {{ tab.attended_total }} hadir dari {{ tab.reg_total }} peserta">
+      <span>{{ tab.title|truncatechars:38 }}</span>
+      <span class="sr-event-tab-count">{{ tab.reg_total }}</span>
+    </a>
+  {% endfor %}
+</div>
+
+{% if group_rows_by_seminar %}
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    const tbody = document.querySelector('#result_list tbody');
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll('tr')).filter((tr) => !tr.classList.contains('sr-group-row'));
+    if (!rows.length) return;
+
+    const groups = [];
+    rows.forEach((row) => {
+      const metaEl = row.querySelector('.sr-seminar-cell');
+      if (!metaEl) return;
+      const semId = metaEl.dataset.seminarId || '';
+      const tabMatch = document.querySelector(`.sr-event-tab[href*="seminar__id__exact=${semId}"]`);
+      const lastGroup = groups[groups.length - 1];
+      if (!lastGroup || lastGroup.semId !== semId) {
+        groups.push({
+          semId,
+          title: metaEl.dataset.seminarTitle || 'Kegiatan',
+          date: metaEl.dataset.seminarDate || '',
+          filterUrl: (tabMatch && tabMatch.getAttribute('href')) || metaEl.dataset.filterUrl || ('?seminar__id__exact=' + semId),
+          firstRow: row,
+          count: 1,
+        });
+      } else {
+        lastGroup.count += 1;
+      }
+    });
+
+    if (!groups.length) return;
+    const colCount = rows[0].children.length || 10;
+
+    groups.forEach((grp) => {
+      const groupRow = document.createElement('tr');
+      groupRow.className = 'sr-group-row';
+
+      const td = document.createElement('td');
+      td.colSpan = colCount;
+
+      const bar = document.createElement('div');
+      bar.className = 'sr-group-bar';
+
+      const left = document.createElement('div');
+      left.className = 'sr-group-title-wrap';
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'sr-group-title';
+      titleSpan.textContent = grp.title;
+      left.appendChild(titleSpan);
+
+      if (grp.date) {
+        const dateSpan = document.createElement('span');
+        dateSpan.className = 'sr-group-meta';
+        dateSpan.textContent = grp.date;
+        left.appendChild(dateSpan);
+      }
+
+      const countSpan = document.createElement('span');
+      countSpan.className = 'sr-group-meta';
+      countSpan.textContent = grp.count + ' peserta (halaman ini)';
+      left.appendChild(countSpan);
+
+      const focusLink = document.createElement('a');
+      focusLink.className = 'sr-group-focus-link';
+      focusLink.href = grp.filterUrl;
+      focusLink.textContent = 'Filter kegiatan ini →';
+
+      bar.appendChild(left);
+      bar.appendChild(focusLink);
+      td.appendChild(bar);
+      groupRow.appendChild(td);
+
+      tbody.insertBefore(groupRow, grp.firstRow);
+    });
+  });
+</script>
+{% endif %}
+{% endif %}

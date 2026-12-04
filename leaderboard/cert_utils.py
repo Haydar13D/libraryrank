@@ -183,27 +183,41 @@ def generate_certificate_pdf(registration, member_name=None):
     img_w, img_h = img.size
     draw = ImageDraw.Draw(img)
 
-    # 1. Draw Certificate Number (if configured)
+    # 1. Draw Certificate Number (if enabled and configured)
+    show_number = getattr(seminar, 'cert_show_number', True)
     cert_number = registration.certificate_number
-    if not cert_number and seminar.cert_number_template:
+    if show_number and not cert_number and seminar.cert_number_template:
         try:
-            # Count sequence for this seminar
-            seq = registration.seminar.registrations.filter(attended_at__isnull=False).count()
-            if seq == 0:
-                seq = 1
-            cert_number = seminar.cert_number_template.format(
-                num=seq,
-                year=seminar.date.strftime('%Y'),
-                month=seminar.date.strftime('%m'),
-                day=seminar.date.strftime('%d'),
-                nim=registration.member_id
+            existing_numbers = set(
+                seminar.registrations.exclude(pk=registration.pk)
+                .exclude(certificate_number__isnull=True)
+                .exclude(certificate_number='')
+                .values_list('certificate_number', flat=True)
             )
+            seq = len(existing_numbers) + 1
+            while True:
+                fmt_kwargs = {
+                    'num': seq,
+                    'year': seminar.date.strftime('%Y'),
+                    'month': seminar.date.strftime('%m'),
+                    'day': seminar.date.strftime('%d'),
+                    'nim': registration.member_id,
+                }
+                candidate = seminar.cert_number_template.format(**fmt_kwargs)
+                if candidate not in existing_numbers:
+                    cert_number = candidate
+                    break
+                next_candidate = seminar.cert_number_template.format(**{**fmt_kwargs, 'num': seq + 1})
+                if next_candidate == candidate:
+                    cert_number = candidate
+                    break
+                seq += 1
         except Exception:
             cert_number = seminar.cert_number_template
 
         registration.certificate_number = cert_number
 
-    if cert_number:
+    if show_number and cert_number:
         num_font = _get_font('arial.ttf', size=max(18, int(seminar.cert_name_font_size * 0.45)))
         num_y = seminar.cert_number_pos_y
         num_color = (71, 85, 105) # Slate gray

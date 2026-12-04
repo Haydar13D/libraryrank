@@ -229,28 +229,33 @@
                     <strong class="cert-panel-section-title cert-panel-section-title--cyan">
                         {% ui_icon 'tag' 14 2 %} Nomor Sertifikat
                     </strong>
-                    <span class="cert-badge-number-xy cert-pill-badge cert-pill-badge--cyan">50% · 320px</span>
-                </div>
-
-                <div class="cert-field-group">
-                    <label class="cert-field-label-block">Format Penomoran:</label>
-                    <input type="text" id="modal-input-cert-number-tpl" placeholder="UMS/LIB-SEM/2026/{num:03d}" class="cert-input-dark">
-                </div>
-
-                <div class="cert-field-group">
-                    <label class="cert-field-label">
-                        <span>Horizontal Nomor (X):</span>
-                        <span class="cert-badge-number-x cert-field-val">50%</span>
+                    <label class="cert-check-label">
+                        <input type="checkbox" id="modal-chk-show-number" class="cert-check-input">
+                        Tampilkan
                     </label>
-                    <input type="range" id="modal-slider-number-x" class="cert-range cert-range--cyan" min="0" max="100" step="1">
                 </div>
 
-                <div>
-                    <label class="cert-field-label">
-                        <span>Vertikal Nomor (Y):</span>
-                        <span class="cert-badge-number-y cert-field-val">320px</span>
-                    </label>
-                    <input type="range" id="modal-slider-number-y" class="cert-range cert-range--cyan" min="0" max="2500" step="5">
+                <div id="modal-number-controls-wrap">
+                    <div class="cert-field-group">
+                        <label class="cert-field-label-block">Format Penomoran:</label>
+                        <input type="text" id="modal-input-cert-number-tpl" placeholder="UMS/LIB-SEM/2026/{num:03d}" class="cert-input-dark">
+                    </div>
+
+                    <div class="cert-field-group">
+                        <label class="cert-field-label">
+                            <span>Horizontal Nomor (X):</span>
+                            <span class="cert-badge-number-x cert-field-val">50%</span>
+                        </label>
+                        <input type="range" id="modal-slider-number-x" class="cert-range cert-range--cyan" min="0" max="100" step="1">
+                    </div>
+
+                    <div>
+                        <label class="cert-field-label">
+                            <span>Vertikal Nomor (Y):</span>
+                            <span class="cert-badge-number-y cert-field-val">320px</span>
+                        </label>
+                        <input type="range" id="modal-slider-number-y" class="cert-range cert-range--cyan" min="0" max="2500" step="5">
+                    </div>
                 </div>
             </div>
 

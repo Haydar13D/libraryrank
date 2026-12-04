@@ -45,6 +45,7 @@
     const inputNameColor = document.querySelector('input[name="cert_name_color"]') || document.getElementById('id_cert_name_color');
     const selectFontFamily = document.querySelector('select[name="cert_font_family"]') || document.getElementById('id_cert_font_family');
     const inputShowNim = document.querySelector('input[name="cert_show_nim"]') || document.getElementById('id_cert_show_nim');
+    const inputShowNumber = document.querySelector('input[name="cert_show_number"]') || document.getElementById('id_cert_show_number');
     const inputNumberTemplate = document.querySelector('input[name="cert_number_template"]') || document.getElementById('id_cert_number_template');
 
     const sliderNameX = document.getElementById('modal-slider-name-x');
@@ -60,6 +61,8 @@
     const modalSelectFont = document.getElementById('modal-select-font-family');
     const modalChkShowNim = document.getElementById('modal-chk-show-nim');
     const modalNimWrap = document.getElementById('modal-nim-controls-wrap');
+    const modalChkShowNumber = document.getElementById('modal-chk-show-number');
+    const modalNumberWrap = document.getElementById('modal-number-controls-wrap');
     const modalInputNumberTpl = document.getElementById('modal-input-cert-number-tpl');
 
     const inlineElNumber = document.getElementById('cert-inline-el-number');
@@ -126,6 +129,7 @@
       if (elNumber) {
         elNumber.style.left = `${state.numberX}%`;
         elNumber.style.top = `${state.numberY * scale}px`;
+        elNumber.style.display = state.showNumber ? 'block' : 'none';
       }
 
       const nameText = elName?.querySelector('.cert-val-name');
@@ -150,6 +154,7 @@
         fontSize: inputNameFontSize ? (parseFloat(inputNameFontSize.value) || 52) : 52,
         color: inputNameColor ? (inputNameColor.value || '#1e293b') : '#1e293b',
         showNim: inputShowNim ? inputShowNim.checked : true,
+        showNumber: inputShowNumber ? inputShowNumber.checked : true,
         numberTpl: inputNumberTemplate ? (inputNumberTemplate.value || 'UMS/LIB-SEM/2026/{num:03d}') : 'UMS/LIB-SEM/2026/001',
         fontStack,
         weight,
@@ -168,6 +173,8 @@
       if (modalSelectFont) modalSelectFont.value = currentFontFamily;
       if (modalChkShowNim) modalChkShowNim.checked = state.showNim;
       if (modalNimWrap) modalNimWrap.style.display = state.showNim ? 'block' : 'none';
+      if (modalChkShowNumber) modalChkShowNumber.checked = state.showNumber;
+      if (modalNumberWrap) modalNumberWrap.style.display = state.showNumber ? 'block' : 'none';
       if (modalInputNumberTpl) modalInputNumberTpl.value = state.numberTpl;
 
       document.querySelectorAll('.cert-badge-name-x').forEach((el) => { el.textContent = `${state.nameX}%`; });
@@ -357,6 +364,7 @@
     bindTwoWay(inputColorHex, inputNameColor);
     bindTwoWay(modalSelectFont, selectFontFamily, 'change');
     bindTwoWay(modalChkShowNim, inputShowNim, 'change', true);
+    bindTwoWay(modalChkShowNumber, inputShowNumber, 'change', true);
     bindTwoWay(modalInputNumberTpl, inputNumberTemplate);
 
     btnAutoCenter?.addEventListener('click', () => {
@@ -368,7 +376,7 @@
       syncAll();
     });
 
-    [inputNameX, inputNameY, inputNimX, inputNimY, inputNumberX, inputNumberY, inputNameFontSize, inputNameColor, selectFontFamily, inputShowNim, inputNumberTemplate].forEach((inp) => {
+    [inputNameX, inputNameY, inputNimX, inputNimY, inputNumberX, inputNumberY, inputNameFontSize, inputNameColor, selectFontFamily, inputShowNim, inputShowNumber, inputNumberTemplate].forEach((inp) => {
       if (!inp) return;
       inp.addEventListener('input', syncAll);
       inp.addEventListener('change', syncAll);

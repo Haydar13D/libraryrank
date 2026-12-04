@@ -498,6 +498,7 @@ class Seminar(models.Model):
         help_text="Posisi horizontal X NIM Peserta (0-100%, 50% = tengah)"
     )
     cert_nim_pos_y = models.IntegerField(default=630, help_text="Posisi vertikal Y untuk NIM Peserta (dalam pixel)")
+    cert_show_number = models.BooleanField(default=True, help_text="Tampilkan teks Nomor Sertifikat pada e-sertifikat")
     cert_number_template = models.CharField(max_length=150, blank=True, null=True, help_text="Format Nomor Sertifikat (Contoh: UMS/LIB-SEM/2026/{num:03d} atau nomor statis panitia)")
     cert_number_pos_x = models.IntegerField(
         default=50,

@@ -157,7 +157,7 @@ function renderSeminarCards(seminars) {
       actionBtnHtml = `<div class="sem-btn-disabled">Pendaftaran Ditutup</div>`;
     } else {
       statusBadge = '<span class="sem-status-tag sem-status-tag--open"><span class="live-dot" aria-hidden="true"></span>Dibuka</span>';
-      actionBtnHtml = `<button type="button" class="sem-btn-primary" data-action="open-reg" data-sem-id="${escapeHtml(String(sem.id))}" data-sem-title="${safeTitle}">Daftar Acara (+${sem.points_register} XP)</button>`;
+      actionBtnHtml = `<button type="button" class="sem-btn-primary" data-action="open-reg" data-sem-id="${escapeHtml(String(sem.id))}" data-sem-title="${safeTitle}" data-points="${escapeHtml(String(sem.points_register))}">Daftar Acara (+${sem.points_register} XP)</button>`;
     }
 
     const posterHtml = sem.image_url ? `
@@ -295,6 +295,10 @@ async function loadSeminars() {
       loadedSeminarsList = data.seminars || [];
       currentMemberInfo = data.member || null;
       isCurrentIdentityVerified = Boolean(data.identity_verified);
+      const notFoundHint = document.getElementById('semNimNotFoundHint');
+      if (notFoundHint) {
+        notFoundHint.style.display = (nim && data.member_found === false) ? 'block' : 'none';
+      }
       updateMemberBanner(currentMemberInfo, loadedSeminarsList);
       applyFiltersAndRender();
     } else if (container) {
@@ -322,47 +326,90 @@ function clearMemberNim() {
   localStorage.removeItem('seminar_nim');
   const nimInput = document.getElementById('nimInput');
   if (nimInput) nimInput.value = '';
+  const notFoundHint = document.getElementById('semNimNotFoundHint');
+  if (notFoundHint) notFoundHint.style.display = 'none';
   loadSeminars();
 }
 
 let regEmailEditedManually = false;
 
-async function lookupKohaEmail(nim) {
+function _applyRegEmailLookupState({ verified = false, email = '', hasDefaultEmail = false, maskedEmail = '' } = {}) {
   const regEmail = document.getElementById('regEmail');
+  const regEmailHint = document.getElementById('regEmailHint');
+  if (!regEmail) return;
+
+  if (verified && email) {
+    if (!regEmailEditedManually) regEmail.value = email;
+    regEmail.required = true;
+    regEmail.placeholder = 'nama@student.ums.ac.id';
+    if (regEmailHint) {
+      regEmailHint.textContent = 'Diisi dari email terverifikasi Anda. Ganti langsung jika ingin memakai email aktif lain.';
+    }
+  } else if (hasDefaultEmail) {
+    if (!regEmailEditedManually) regEmail.value = '';
+    regEmail.required = false;
+    regEmail.placeholder = maskedEmail ? `Kosongkan = pakai email Koha (${maskedEmail})` : 'Kosongkan = pakai email Koha';
+    if (regEmailHint) {
+      regEmailHint.textContent = `Email Koha terdeteksi (${maskedEmail || 'tercatat'}). Biarkan kosong untuk memakainya, atau ketik email aktif Anda untuk menggantinya.`;
+    }
+  } else {
+    regEmail.required = true;
+    regEmail.placeholder = 'nama@student.ums.ac.id';
+    if (regEmailHint) {
+      regEmailHint.textContent = 'Masukkan email aktif Anda untuk konfirmasi pendaftaran dan pengiriman E-Sertifikat PDF.';
+    }
+  }
+}
+
+async function lookupKohaEmail(nim) {
   const regNim = document.getElementById('regNim');
   const targetNim = (nim || '').trim().toUpperCase();
-  if (!regEmail || !targetNim) return;
+  if (!targetNim) {
+    _applyRegEmailLookupState();
+    return;
+  }
 
   try {
     const res = await fetch(`/api/seminar/lookup-email/?member_id=${encodeURIComponent(targetNim)}`);
     const data = await res.json();
-    if ((regNim?.value || '').trim().toUpperCase() !== targetNim || regEmailEditedManually) return;
-    if (data && data.email) {
-      regEmail.value = data.email;
-    }
+    if ((regNim?.value || '').trim().toUpperCase() !== targetNim) return;
+    _applyRegEmailLookupState({
+      verified: Boolean(data.verified),
+      email: data.email || '',
+      hasDefaultEmail: Boolean(data.has_default_email),
+      maskedEmail: data.masked_email || '',
+    });
   } catch (err) {
     console.warn('Koha email lookup failed:', err);
   }
 }
 
-function openRegModal(seminarId, seminarTitle) {
+function openRegModal(seminarId, seminarTitle, pointsRegister) {
   const overlay = document.getElementById('seminarRegOverlay');
   const titleEl = document.getElementById('regModalSeminarTitle');
   const idEl = document.getElementById('regSeminarId');
   const regNim = document.getElementById('regNim');
   const regEmail = document.getElementById('regEmail');
+  const btnTextEl = document.getElementById('regSubmitBtnText');
 
   regEmailEditedManually = false;
   if (idEl) idEl.value = seminarId;
   if (titleEl) titleEl.textContent = seminarTitle;
+  if (btnTextEl) {
+    const pts = Number(pointsRegister);
+    btnTextEl.textContent = Number.isFinite(pts)
+      ? `Konfirmasi & Daftar Sekarang (+${pts} XP)`
+      : 'Konfirmasi & Daftar Sekarang';
+  }
 
   const checkNim = (document.getElementById('nimInput')?.value || localStorage.getItem('seminar_nim') || '').trim();
   if (regNim) regNim.value = checkNim || '';
   if (regEmail) regEmail.value = '';
+  _applyRegEmailLookupState();
 
   if (checkNim) {
     if (isCurrentIdentityVerified && currentMemberInfo && currentMemberInfo.member_id?.toUpperCase() === checkNim.toUpperCase() && currentMemberInfo.email) {
-      if (regEmail) regEmail.value = currentMemberInfo.email;
+      _applyRegEmailLookupState({ verified: true, email: currentMemberInfo.email, hasDefaultEmail: true });
     } else {
       lookupKohaEmail(checkNim);
     }
@@ -700,7 +747,7 @@ function bindEvents() {
     }
     const regBtn = e.target.closest('[data-action="open-reg"]');
     if (regBtn) {
-      openRegModal(regBtn.dataset.semId, regBtn.dataset.semTitle);
+      openRegModal(regBtn.dataset.semId, regBtn.dataset.semTitle, regBtn.dataset.points);
       return;
     }
     const claimBtn = e.target.closest('[data-action="open-claim"]');

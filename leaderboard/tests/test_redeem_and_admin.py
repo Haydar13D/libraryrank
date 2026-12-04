@@ -460,7 +460,10 @@ class RedeemFlowTests(TestCase):
         orig_member_sfu = Member.objects.select_for_update
         with self._mock_koha_and_sat_for_points(card='L200220030'):
             with patch('leaderboard.views.connections', {'koha': koha_conn}):
-                with patch('leaderboard.views.date') as vd, patch('leaderboard.koha_utils.datetime') as kdt:
+                fixed_now = timezone.make_aware(datetime(2026, 11, 25, 10, 0))
+                with patch('leaderboard.views.date') as vd, \
+                     patch('leaderboard.koha_utils.datetime') as kdt, \
+                     patch('django.utils.timezone.now', return_value=fixed_now):
                     vd.today.return_value = date(2026, 12, 1)
                     kdt.date.today.return_value = date(2026, 12, 1)
                     kdt.timedelta = real_timedelta
@@ -1328,7 +1331,11 @@ class SeminarClaimCodeTests(TestCase):
                  patch('leaderboard.views.cache.clear'):
                 lookup_resp = self.client.get('/api/seminar/lookup-email/?member_id=L200230088')
                 self.assertEqual(lookup_resp.status_code, 200)
-                self.assertEqual(lookup_resp.json()['email'], 'rudi.lama@student.ums.ac.id')
+                lookup_json = lookup_resp.json()
+                self.assertFalse(lookup_json['verified'])
+                self.assertEqual(lookup_json['email'], '')
+                self.assertTrue(lookup_json['has_default_email'])
+                self.assertEqual(lookup_json['masked_email'], 'ru***@student.ums.ac.id')
 
                 reg_resp = self.client.post(
                     '/api/seminar/register/',
@@ -1346,4 +1353,226 @@ class SeminarClaimCodeTests(TestCase):
                 self.assertTrue(reg.email_manual)
                 self.assertEqual(len(mail.outbox), 1)
                 self.assertEqual(mail.outbox[0].to, ['rudi.baru.aktif@gmail.com'])
+
+                # Koha-only patron (not in local Member) is recognized in list and can register using Koha default
+                koha_cursor.fetchone.return_value = ('Sari', 'Putri', 'sari.koha@student.ums.ac.id')
+                koha_list = self.client.get('/api/seminar/list/?member_id=L200230099').json()
+                self.assertTrue(koha_list['member_found'])
+                self.assertEqual(koha_list['member']['name'], 'Sari Putri')
+
+                koha_reg = self.client.post(
+                    '/api/seminar/register/',
+                    data=json.dumps({
+                        'member_id': 'L200230099',
+                        'email': '',
+                        'seminar_id': sem.id,
+                    }),
+                    content_type='application/json',
+                )
+                self.assertEqual(koha_reg.status_code, 200)
+                self.assertTrue(Member.objects.filter(member_id='L200230099').exists())
+                reg_koha = SeminarRegistration.objects.get(seminar=sem, member_id='L200230099')
+                self.assertEqual(reg_koha.email, 'sari.koha@student.ums.ac.id')
+                self.assertFalse(reg_koha.email_manual)
+
+                # Unknown NIM reports member_found=False cleanly
+                koha_cursor.fetchone.return_value = None
+                unknown_list = self.client.get('/api/seminar/list/?member_id=TIDAKADA99').json()
+                self.assertFalse(unknown_list['member_found'])
+
+    def test_registration_changelist_groups_and_filters_by_seminar(self):
+        now = timezone.now()
+        sem_old = Seminar.objects.create(
+            title='Workshop Lama',
+            speaker='Pembicara A',
+            date=now + real_timedelta(days=1),
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=1),
+        )
+        sem_new = Seminar.objects.create(
+            title='Seminar Terbaru',
+            speaker='Pembicara B',
+            date=now + real_timedelta(days=5),
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=4),
+        )
+        SeminarRegistration.objects.create(seminar=sem_old, member_id='NIM001', status='registered')
+        SeminarRegistration.objects.create(seminar=sem_new, member_id='NIM002', status='attended', attended_at=now)
+
+        admin_user = User.objects.create_superuser(
+            username='admin_grp', email='admin_grp@ums.ac.id', password='pass'
+        )
+        self.client.force_login(admin_user)
+
+        koha_conn = MagicMock()
+        koha_cursor = MagicMock()
+        koha_cursor.fetchall.return_value = []
+        koha_conn.cursor.return_value.__enter__.return_value = koha_cursor
+
+        with patch('leaderboard.cert_utils.connections', {'koha': koha_conn}):
+            resp_all = self.client.get(reverse('admin:leaderboard_seminarregistration_changelist'))
+            self.assertEqual(resp_all.status_code, 200)
+            html_all = resp_all.content.decode('utf-8')
+            self.assertIn('srEventTabsBar', html_all)
+            self.assertIn('Semua Kegiatan', html_all)
+            self.assertIn(f'seminar__id__exact={sem_new.id}', html_all)
+            self.assertIn(f'seminar__id__exact={sem_old.id}', html_all)
+            self.assertIn('sr-seminar-cell', html_all)
+            # Default ordering puts newest seminar first
+            self.assertLess(html_all.index('NIM002'), html_all.index('NIM001'))
+
+            resp_filtered = self.client.get(
+                reverse('admin:leaderboard_seminarregistration_changelist') + f'?seminar__id__exact={sem_old.id}'
+            )
+            self.assertEqual(resp_filtered.status_code, 200)
+            html_filtered = resp_filtered.content.decode('utf-8')
+            self.assertIn('NIM001', html_filtered)
+            self.assertNotIn('NIM002', html_filtered)
+
+    def test_batch_certificate_generation_assigns_unique_sequential_numbers(self):
+        from io import BytesIO
+        import openpyxl
+
+        buf = BytesIO()
+        Image.new('RGB', (600, 400), color='white').save(buf, format='PNG')
+        tpl = SimpleUploadedFile('batch_tpl.png', buf.getvalue(), content_type='image/png')
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                now = timezone.now()
+                sem = Seminar.objects.create(
+                    title='Seminar Nomor Unik',
+                    speaker='Pembicara',
+                    date=now + real_timedelta(days=1),
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                    cert_template=tpl,
+                    cert_number_template='UMS/LIB/{year}/{num:03d}',
+                )
+
+                koha_conn = MagicMock()
+                koha_cursor = MagicMock()
+                koha_cursor.fetchall.return_value = [
+                    ('N101', 'n101', 'Peserta', 'Satu', 'satu@ums.ac.id'),
+                    ('N102', 'n102', 'Peserta', 'Dua', 'dua@ums.ac.id'),
+                    ('N103', 'n103', 'Peserta', 'Tiga', 'tiga@ums.ac.id'),
+                ]
+                koha_conn.cursor.return_value.__enter__.return_value = koha_cursor
+
+                with patch('leaderboard.cert_utils.connections', {'koha': koha_conn}), \
+                     patch('django.core.cache.cache.clear'):
+                    upload = SeminarUpload.objects.create(
+                        seminar=sem,
+                        target_status='attended',
+                        manual_input='N101\nN102\nN103',
+                    )
+                    nums = list(
+                        SeminarRegistration.objects.filter(seminar=sem)
+                        .order_by('certificate_number')
+                        .values_list('certificate_number', flat=True)
+                    )
+                    expected_year = sem.date.strftime('%Y')
+                    self.assertEqual(
+                        nums,
+                        [
+                            f'UMS/LIB/{expected_year}/001',
+                            f'UMS/LIB/{expected_year}/002',
+                            f'UMS/LIB/{expected_year}/003',
+                        ],
+                    )
+
+                    # Delete middle certificate (002) and add 4th participant -> gets 004 without colliding with 003
+                    SeminarRegistration.objects.filter(seminar=sem, member_id='N102').delete()
+                    upload.manual_input = 'N101\nN103\nN104'
+                    koha_cursor.fetchall.return_value = [
+                        ('N104', 'n104', 'Peserta', 'Empat', 'empat@ums.ac.id'),
+                    ]
+                    upload.save()
+                    reg4 = SeminarRegistration.objects.get(seminar=sem, member_id='N104')
+                    self.assertEqual(reg4.certificate_number, f'UMS/LIB/{expected_year}/004')
+
+                # Admin Export Excel per seminar returns valid .xlsx containing certificate numbers
+                admin_user = User.objects.create_superuser(username='admin_exp', email='exp@ums.ac.id', password='pass')
+                self.client.force_login(admin_user)
+                with patch('leaderboard.cert_utils.connections', {'koha': koha_conn}):
+                    exp_resp = self.client.get(reverse('admin:export_seminar_registrations', args=[sem.id]))
+                self.assertEqual(exp_resp.status_code, 200)
+                self.assertEqual(
+                    exp_resp['Content-Type'],
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                )
+                wb = openpyxl.load_workbook(BytesIO(exp_resp.content))
+                ws = wb.active
+                sheet_text = ' '.join(
+                    str(cell.value) for row in ws.iter_rows() for cell in row if cell.value is not None
+                )
+                self.assertIn(f'UMS/LIB/{expected_year}/004', sheet_text)
+                self.assertIn('N104', sheet_text)
+
+                for reg in SeminarRegistration.objects.filter(seminar=sem):
+                    if reg.certificate_pdf:
+                        reg.certificate_pdf.delete(save=False)
+                sem.cert_template.delete(save=False)
+
+    def test_seminar_register_and_claim_enforce_csrf(self):
+        csrf_client = self.client_class(enforce_csrf_checks=True)
+        resp_reg = csrf_client.post(
+            '/api/seminar/register/',
+            data=json.dumps({'member_id': 'L200230001', 'seminar_id': 1}),
+            content_type='application/json',
+        )
+        self.assertEqual(resp_reg.status_code, 403)
+
+        resp_claim = csrf_client.post(
+            '/api/seminar/claim/',
+            data=json.dumps({'member_id': 'L200230001', 'seminar_id': 1, 'claim_code': 'ABC123'}),
+            content_type='application/json',
+        )
+        self.assertEqual(resp_claim.status_code, 403)
+
+    def test_cert_show_number_toggle_controls_pdf_and_studio_ui(self):
+        buf = BytesIO()
+        Image.new('RGB', (400, 250), color='white').save(buf, format='PNG')
+        tpl = SimpleUploadedFile('cert_toggle.png', buf.getvalue(), content_type='image/png')
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                now = timezone.now()
+                sem = Seminar.objects.create(
+                    title='Seminar Toggle Nomor',
+                    speaker='Pembicara',
+                    date=now + real_timedelta(days=1),
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                    cert_template=tpl,
+                    cert_show_number=False,
+                    cert_number_template='UMS/LIB/2026/{num:03d}',
+                )
+                reg = SeminarRegistration.objects.create(
+                    seminar=sem, member_id='TGL001', status='attended', attended_at=now
+                )
+
+                from leaderboard.cert_utils import generate_certificate_pdf
+                generate_certificate_pdf(reg, member_name='Peserta Tanpa Nomor')
+                reg.refresh_from_db()
+                self.assertIsNone(reg.certificate_number)
+
+                # Enabling cert_show_number renders & assigns certificate_number
+                sem.cert_show_number = True
+                sem.save(update_fields=['cert_show_number'])
+                generate_certificate_pdf(reg, member_name='Peserta Dengan Nomor')
+                reg.refresh_from_db()
+                self.assertEqual(reg.certificate_number, 'UMS/LIB/2026/001')
+
+                # Admin change page includes modal-chk-show-number and id_cert_show_number
+                admin_user = User.objects.create_superuser(username='admin_tgl', email='tgl@ums.ac.id', password='pass')
+                self.client.force_login(admin_user)
+                resp = self.client.get(reverse('admin:leaderboard_seminar_change', args=[sem.pk]))
+                self.assertEqual(resp.status_code, 200)
+                html = resp.content.decode('utf-8')
+                self.assertIn('id_cert_show_number', html)
+                self.assertIn('modal-chk-show-number', html)
+
+                reg.certificate_pdf.delete(save=False)
+                sem.cert_template.delete(save=False)
 

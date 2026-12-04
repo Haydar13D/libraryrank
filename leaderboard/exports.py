@@ -46,17 +46,8 @@ def _member_rows(items):
     ]
 
 
-# ─────────────── EXCEL ───────────────
-
-def export_excel_response(date_from, date_to):
-    wb = openpyxl.Workbook()
-
+def _write_styled_sheet(ws, title, subtitle, data_rows, headers, col_widths, fill):
     header_font = Font(name='Calibri', bold=True, color='FFFFFF', size=11)
-    header_fill_blue = PatternFill('solid', fgColor='2F3185')
-    header_fill_green = PatternFill('solid', fgColor='047857')
-    header_fill_orange = PatternFill('solid', fgColor='B45309')
-    header_fill_purple = PatternFill('solid', fgColor='6D28D9')
-    header_fill_dark = PatternFill('solid', fgColor='1E293B')
     center = Alignment(horizontal='center', vertical='center')
     thin = Border(
         left=Side(style='thin', color='dddddd'),
@@ -65,39 +56,51 @@ def export_excel_response(date_from, date_to):
         bottom=Side(style='thin', color='dddddd'),
     )
 
-    def make_sheet(ws, title, data_rows, headers, col_widths, fill):
-        ws.merge_cells(f'A1:{get_column_letter(len(headers))}1')
-        title_cell = ws.cell(row=1, column=1, value=title)
-        title_cell.font = Font(name='Calibri', bold=True, size=14, color='FFFFFF')
-        title_cell.fill = fill
-        title_cell.alignment = center
-        ws.row_dimensions[1].height = 30
+    ws.merge_cells(f'A1:{get_column_letter(len(headers))}1')
+    title_cell = ws.cell(row=1, column=1, value=title)
+    title_cell.font = Font(name='Calibri', bold=True, size=14, color='FFFFFF')
+    title_cell.fill = fill
+    title_cell.alignment = center
+    ws.row_dimensions[1].height = 30
 
-        ws.merge_cells(f'A2:{get_column_letter(len(headers))}2')
-        date_cell = ws.cell(row=2, column=1, value=f'Period: {date_from} to {date_to}')
-        date_cell.font = Font(name='Calibri', italic=True, size=10, color='888888')
-        date_cell.alignment = center
-        ws.row_dimensions[2].height = 18
+    ws.merge_cells(f'A2:{get_column_letter(len(headers))}2')
+    date_cell = ws.cell(row=2, column=1, value=subtitle)
+    date_cell.font = Font(name='Calibri', italic=True, size=10, color='888888')
+    date_cell.alignment = center
+    ws.row_dimensions[2].height = 18
 
-        for col, header in enumerate(headers, 1):
-            cell = ws.cell(row=3, column=col, value=header)
-            cell.font = header_font
-            cell.fill = fill
-            cell.alignment = center
+    for col, header in enumerate(headers, 1):
+        cell = ws.cell(row=3, column=col, value=header)
+        cell.font = header_font
+        cell.fill = fill
+        cell.alignment = center
+        cell.border = thin
+    ws.row_dimensions[3].height = 22
+
+    for row_num, row_data in enumerate(data_rows, 4):
+        for col, val in enumerate(row_data, 1):
+            cell = ws.cell(row=row_num, column=col, value=val)
+            cell.font = Font(name='Calibri', size=10)
+            cell.alignment = Alignment(horizontal='center', vertical='center')
             cell.border = thin
-        ws.row_dimensions[3].height = 22
+            if row_num % 2 == 0:
+                cell.fill = PatternFill('solid', fgColor='f8f8ff')
 
-        for row_num, row_data in enumerate(data_rows, 4):
-            for col, val in enumerate(row_data, 1):
-                cell = ws.cell(row=row_num, column=col, value=val)
-                cell.font = Font(name='Calibri', size=10)
-                cell.alignment = Alignment(horizontal='center', vertical='center')
-                cell.border = thin
-                if row_num % 2 == 0:
-                    cell.fill = PatternFill('solid', fgColor='f8f8ff')
+    for col, width in enumerate(col_widths, 1):
+        ws.column_dimensions[get_column_letter(col)].width = width
 
-        for col, width in enumerate(col_widths, 1):
-            ws.column_dimensions[get_column_letter(col)].width = width
+
+# ─────────────── EXCEL ───────────────
+
+def export_excel_response(date_from, date_to):
+    wb = openpyxl.Workbook()
+
+    header_fill_blue = PatternFill('solid', fgColor='2F3185')
+    header_fill_green = PatternFill('solid', fgColor='047857')
+    header_fill_orange = PatternFill('solid', fgColor='B45309')
+    header_fill_purple = PatternFill('solid', fgColor='6D28D9')
+    header_fill_dark = PatternFill('solid', fgColor='1E293B')
+    period_label = f'Period: {date_from} to {date_to}'
 
     grouped = _split_members_by_role(date_from, date_to)
     books = get_live_books_stats(date_from, date_to)
@@ -108,22 +111,23 @@ def export_excel_response(date_from, date_to):
 
     ws_s = wb.active
     ws_s.title = 'Students'
-    make_sheet(ws_s, 'Student Leaderboard', _member_rows(grouped['student']), member_headers, member_widths, header_fill_blue)
+    _write_styled_sheet(ws_s, 'Student Leaderboard', period_label, _member_rows(grouped['student']), member_headers, member_widths, header_fill_blue)
 
     ws_l = wb.create_sheet('Lecturers')
-    make_sheet(ws_l, 'Lecturer Leaderboard', _member_rows(grouped['lecturer']), member_headers, member_widths, header_fill_green)
+    _write_styled_sheet(ws_l, 'Lecturer Leaderboard', period_label, _member_rows(grouped['lecturer']), member_headers, member_widths, header_fill_green)
 
     ws_st = wb.create_sheet('Staff')
-    make_sheet(ws_st, 'Staff Leaderboard', _member_rows(grouped['staff']), member_headers, member_widths, header_fill_orange)
+    _write_styled_sheet(ws_st, 'Staff Leaderboard', period_label, _member_rows(grouped['staff']), member_headers, member_widths, header_fill_orange)
 
     ws_b = wb.create_sheet('Books')
     b_rows = [
         (i + 1, bk['title'], bk['author'], bk['category'], bk['borrows'])
         for i, bk in enumerate(books)
     ]
-    make_sheet(
+    _write_styled_sheet(
         ws_b,
         'Most Borrowed Books (Live Koha)',
+        period_label,
         b_rows,
         ['#', 'Title', 'Author', 'Category', 'Borrows'],
         [5, 44, 28, 16, 10],
@@ -135,9 +139,10 @@ def export_excel_response(date_from, date_to):
         (i + 1, f['name'], f['code'], f['visitors'], f['books'])
         for i, f in enumerate(faculties)
     ]
-    make_sheet(
+    _write_styled_sheet(
         ws_f,
         'Faculty Rankings (Live Koha)',
+        period_label,
         f_rows,
         ['#', 'Faculty', 'Code', 'Circulation Logs', 'Books Borrowed'],
         [5, 34, 10, 16, 18],
@@ -153,6 +158,93 @@ def export_excel_response(date_from, date_to):
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     )
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+def export_seminar_registrations_excel(queryset, filename_label='Peserta_Seminar', sheet_subtitle=None):
+    """Export SeminarRegistration queryset to a formatted Excel (.xlsx) report."""
+    from django.utils import timezone
+    from .cert_utils import resolve_koha_borrowers_bulk
+    from .models import Member
+
+    regs = list(queryset.select_related('seminar'))
+    ids = list({str(r.member_id or '').strip().upper() for r in regs if str(r.member_id or '').strip()})
+    local_map = {
+        m.member_id.strip().upper(): m
+        for m in Member.objects.filter(member_id__in=ids)
+    }
+    koha_map = resolve_koha_borrowers_bulk(ids) if ids else {}
+
+    rows = []
+    for idx, reg in enumerate(regs, 1):
+        key = str(reg.member_id or '').strip().upper()
+        local_mem = local_map.get(key)
+        koha_name, koha_email = koha_map.get(key, (None, None))
+        display_name = koha_name or (local_mem.name if local_mem else '-')
+
+        raw_email = (reg.email or '').strip()
+        if reg.email_manual and raw_email:
+            active_email = raw_email
+            email_src = 'Manual'
+        elif koha_email:
+            active_email = koha_email
+            email_src = 'Koha'
+        elif raw_email and raw_email.lower() != f"{key.lower()}@student.ums.ac.id":
+            active_email = raw_email
+            email_src = 'Daftar'
+        else:
+            active_email = '-'
+            email_src = '-'
+
+        sem_date = timezone.localtime(reg.seminar.date).strftime('%d %b %Y %H:%M') if reg.seminar and reg.seminar.date else '-'
+        reg_dt = timezone.localtime(reg.registered_at).strftime('%d %b %Y %H:%M') if reg.registered_at else '-'
+        att_dt = timezone.localtime(reg.attended_at).strftime('%d %b %Y %H:%M') if reg.attended_at else '-'
+        sent_dt = timezone.localtime(reg.certificate_sent_at).strftime('%d %b %Y %H:%M') if reg.certificate_sent_at else 'Belum Dikirim'
+
+        rows.append((
+            idx,
+            key,
+            display_name,
+            reg.seminar.title if reg.seminar else '-',
+            sem_date,
+            active_email,
+            email_src,
+            'Hadir' if reg.status == 'attended' else 'Terdaftar',
+            reg_dt,
+            att_dt,
+            reg.certificate_number or '-',
+            sent_dt,
+        ))
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Peserta Seminar'
+    headers = [
+        'No', 'NIM / ID', 'Nama Peserta', 'Kegiatan / Seminar', 'Waktu Acara',
+        'Email Aktif', 'Sumber Email', 'Status', 'Waktu Daftar', 'Waktu Hadir',
+        'Nomor Sertifikat', 'Status Email Sertifikat',
+    ]
+    widths = [5, 16, 28, 34, 18, 28, 12, 12, 18, 18, 26, 20]
+    subtitle = sheet_subtitle or f"Total {len(rows)} peserta (Diekspor {timezone.localtime().strftime('%d %b %Y %H:%M')})"
+    _write_styled_sheet(
+        ws,
+        f"Rekap Peserta: {filename_label}",
+        subtitle,
+        rows,
+        headers,
+        widths,
+        PatternFill('solid', fgColor='2F3185'),
+    )
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    safe_slug = ''.join(c if (c.isalnum() or c in ('_', '-')) else '_' for c in str(filename_label or 'Peserta_Seminar')).strip('_')[:50] or 'Peserta_Seminar'
+    response = HttpResponse(
+        buf.read(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="Peserta_{safe_slug}.xlsx"'
     return response
 
 

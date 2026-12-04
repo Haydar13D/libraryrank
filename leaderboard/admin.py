@@ -3,7 +3,7 @@ from django.contrib import admin, messages
 from django.contrib.admin.views.main import ChangeList
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
-from django.db.models import F
+from django.db.models import Count, F, Q
 from unfold.admin import ModelAdmin
 from unfold.decorators import display, action
 from unfold.widgets import DATETIME_CLASSES
@@ -661,7 +661,7 @@ class SeminarAdmin(ModelAdmin):
                     ('cert_font_family', 'cert_name_font_size', 'cert_name_color'),
                     ('cert_name_pos_x', 'cert_name_pos_y'),
                     ('cert_show_nim', 'cert_nim_pos_x', 'cert_nim_pos_y'),
-                    ('cert_number_pos_x', 'cert_number_pos_y'),
+                    ('cert_show_number', 'cert_number_pos_x', 'cert_number_pos_y'),
                 ),
                 'description': 'Nilai ini otomatis diperbarui saat menggeser atau mengatur slider di Studio Kanvas di atas.'
             }),
@@ -672,6 +672,7 @@ class SeminarAdmin(ModelAdmin):
         custom_urls = [
             path('<path:object_id>/toggle-claim-code/', self.admin_site.admin_view(self.toggle_claim_code_view), name='toggle_seminar_claim_code'),
             path('<path:object_id>/send-certificates/', self.admin_site.admin_view(self.send_certificates_view), name='send_seminar_certificates'),
+            path('<path:object_id>/export-registrations/', self.admin_site.admin_view(self.export_registrations_view), name='export_seminar_registrations'),
         ]
         return custom_urls + urls
 
@@ -683,6 +684,18 @@ class SeminarAdmin(ModelAdmin):
             status = "Aktif" if obj.claim_code_active else "Nonaktif"
             self.message_user(request, f'Status kode klaim "{obj.title}" diubah menjadi {status}.', level=messages.SUCCESS)
         return redirect('admin:leaderboard_seminar_changelist')
+
+    def export_registrations_view(self, request, object_id):
+        from leaderboard.exports import export_seminar_registrations_excel
+
+        seminar = get_object_or_404(Seminar, pk=object_id)
+        qs = seminar.registrations.order_by('-attended_at', '-registered_at')
+        date_str = timezone.localtime(seminar.date).strftime('%d %b %Y %H:%M') if seminar.date else '-'
+        return export_seminar_registrations_excel(
+            qs,
+            filename_label=seminar.title,
+            sheet_subtitle=f"Acara: {date_str} | Total {qs.count()} peserta",
+        )
 
     def send_certificates_view(self, request, object_id):
         obj = self.get_object(request, object_id)
@@ -735,6 +748,18 @@ class SeminarAdmin(ModelAdmin):
                 level=messages.ERROR,
             )
         return redirect('admin:leaderboard_seminar_changelist')
+
+    def export_registrations_view(self, request, object_id):
+        from leaderboard.exports import export_seminar_registrations_excel
+
+        seminar = get_object_or_404(Seminar, pk=object_id)
+        qs = seminar.registrations.order_by('-attended_at', '-registered_at')
+        date_str = timezone.localtime(seminar.date).strftime('%d %b %Y %H:%M') if seminar.date else '-'
+        return export_seminar_registrations_excel(
+            qs,
+            filename_label=seminar.title,
+            sheet_subtitle=f"Acara: {date_str} | Total {qs.count()} peserta",
+        )
 
     def response_add(self, request, obj, post_url_continue=None):
         self.message_user(
@@ -847,6 +872,7 @@ class SeminarAdmin(ModelAdmin):
         url_register = reverse('admin:leaderboard_seminarupload_add') + f'?seminar={obj.id}&target_status=registered'
         url_upload = reverse('admin:leaderboard_seminarupload_add') + f'?seminar={obj.id}&target_status=attended'
         url_send_cert = reverse('admin:send_seminar_certificates', args=[obj.id])
+        url_export = reverse('admin:export_seminar_registrations', args=[obj.id])
 
         attended_qs = obj.registrations.filter(status='attended')
         attended_count = attended_qs.count()
@@ -861,7 +887,7 @@ class SeminarAdmin(ModelAdmin):
         elif unsent_count > 0:
             cert_action_html = format_html(
                 '<a href="{}" data-confirm-title="Kirim E-Sertifikat Seminar" '
-                'data-confirm-message="Kirim e-sertifikat PDF via primary email Koha ke {} peserta hadir yang belum dikirimi pada acara \'{}\'?" '
+                'data-confirm-message="Kirim e-sertifikat PDF via email aktif (Koha / manual) ke {} peserta hadir yang belum dikirimi pada acara \'{}\'?" '
                 'data-confirm-variant="primary" data-confirm-cta="Kirim Sekarang" '
                 'style="display:inline-flex; align-items:center; gap:5px; background:#047857; color:#FFFFFF; border:1px solid #065F46; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
                 '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>'
@@ -894,9 +920,12 @@ class SeminarAdmin(ModelAdmin):
             '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#2F3185; color:#FFFFFF; border:1px solid #23256B; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>'
             'Presensi</a>'
+            '<a href="{}" title="Unduh rekap peserta & kehadiran dalam format Excel (.xlsx)" style="display:inline-flex; align-items:center; gap:4px; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; padding:5px 9px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>'
+            'Excel</a>'
             '{}'
             '</div>',
-            url_peserta, url_register, url_upload, cert_action_html
+            url_peserta, url_register, url_upload, url_export, cert_action_html
         )
 
     @admin.action(description="Aktifkan Klaim Kode Kehadiran")
@@ -959,11 +988,14 @@ class SeminarRegistrationChangeList(ChangeList):
 
 @admin.register(SeminarRegistration)
 class SeminarRegistrationAdmin(ModelAdmin):
-    list_display = ('member_id', 'get_member_name', 'seminar', 'email_display', 'registered_at', 'attended_at', 'status_badge', 'certificate_download', 'email_sent_status')
+    list_display = ('member_id', 'get_member_name', 'seminar_display', 'email_display', 'registered_at', 'attended_at', 'status_badge', 'certificate_download', 'email_sent_status')
     list_filter = ('status', 'seminar', 'email_manual')
+    list_select_related = ('seminar',)
+    ordering = ('-seminar__date', '-registered_at')
+    list_before_template = "admin/leaderboard/seminarregistration_event_tabs.html"
     search_fields = ('member_id', 'email', 'seminar__title', 'certificate_number')
     readonly_fields = ('koha_name_info', 'koha_email_info', 'registered_at', 'certificate_sent_at')
-    actions = ['mark_as_attended', 'generate_certificates_action', 'send_certificates_action']
+    actions = ['mark_as_attended', 'generate_certificates_action', 'send_certificates_action', 'export_registrations_excel_action']
     actions_detail = ['send_single_certificate_detail']
     fieldsets = (
         ('Data Peserta & Email Sertifikat', {
@@ -977,6 +1009,60 @@ class SeminarRegistrationAdmin(ModelAdmin):
 
     def get_changelist(self, request, **kwargs):
         return SeminarRegistrationChangeList
+
+    def changelist_view(self, request, extra_context=None):
+        extra = dict(extra_context or {})
+        active_sem_id = (request.GET.get('seminar__id__exact') or '').strip()
+
+        seminars_qs = Seminar.objects.annotate(
+            reg_total=Count('registrations'),
+            attended_total=Count('registrations', filter=Q(registrations__status='attended')),
+        ).order_by('-date')
+
+        base_params = request.GET.copy()
+        base_params.pop('p', None)
+
+        all_params = base_params.copy()
+        all_params.pop('seminar__id__exact', None)
+        all_q = all_params.urlencode()
+        all_url = f"?{all_q}" if all_q else "?"
+
+        tabs = []
+        total_count = 0
+        for sem in seminars_qs:
+            if sem.reg_total == 0 and active_sem_id != str(sem.id):
+                continue
+            total_count += sem.reg_total
+            sem_params = base_params.copy()
+            sem_params['seminar__id__exact'] = str(sem.id)
+            tabs.append({
+                'id': sem.id,
+                'title': sem.title,
+                'date_label': timezone.localtime(sem.date).strftime('%d %b %Y') if sem.date else '',
+                'reg_total': sem.reg_total,
+                'attended_total': sem.attended_total,
+                'url': f"?{sem_params.urlencode()}",
+                'is_active': active_sem_id == str(sem.id),
+            })
+
+        extra.update({
+            'seminar_event_tabs': tabs,
+            'seminar_tabs_all_url': all_url,
+            'seminar_tabs_total_count': total_count,
+            'active_seminar_filter_id': active_sem_id,
+            'group_rows_by_seminar': not active_sem_id and not request.GET.get('o'),
+        })
+        return super().changelist_view(request, extra_context=extra)
+
+    @display(description='Seminar', ordering='seminar__date')
+    def seminar_display(self, obj):
+        sem = obj.seminar
+        date_str = timezone.localtime(sem.date).strftime('%d %b %Y') if sem.date else ''
+        filter_url = f"?seminar__id__exact={sem.id}"
+        return format_html(
+            '<span class="sr-seminar-cell" data-seminar-id="{}" data-seminar-title="{}" data-seminar-date="{}" data-filter-url="{}">{} ({})</span>',
+            sem.id, sem.title, date_str, filter_url, sem.title, date_str,
+        )
 
     def save_model(self, request, obj, form, change):
         obj.member_id = (obj.member_id or '').strip().upper()
@@ -1140,6 +1226,15 @@ class SeminarRegistrationAdmin(ModelAdmin):
         else:
             self.message_user(request, f"Gagal mengirim email ke {target_email}.", level=messages.ERROR)
         return redirect(change_url)
+
+    @admin.action(description="Export Excel (.xlsx) Peserta Terpilih")
+    def export_registrations_excel_action(self, request, queryset):
+        from leaderboard.exports import export_seminar_registrations_excel
+
+        return export_seminar_registrations_excel(
+            queryset.order_by('-seminar__date', '-registered_at'),
+            filename_label='Peserta_Terpilih',
+        )
 
     @admin.action(description="Kirim / Kirim Ulang Email E-Sertifikat (Email Aktif/Koha)")
     def send_certificates_action(self, request, queryset):

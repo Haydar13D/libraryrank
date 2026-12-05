@@ -1,17 +1,17 @@
-from django.shortcuts import render
-from django.http import JsonResponse, HttpResponseForbidden
-from django.core.cache import cache
+from django.shortcuts import render, get_object_or_404
+from django.http import JsonResponse, HttpResponse, HttpResponseForbidden
+from django.core.cache import cache, caches
 from django.conf import settings
 from django.views.decorators.csrf import ensure_csrf_cookie, csrf_exempt
 from django.views.static import serve as static_serve
-from datetime import date, timedelta, datetime
+from datetime import date, timedelta, datetime, timezone as dt_timezone
 import json
 import hashlib
 from .models import Member, Reward, PointPolicy, PointTransaction, RedemptionClaim, Seminar, SeminarRegistration, LeaderboardConfig, LevelTier
 from .koha_utils import get_live_members, get_live_member_detail, get_live_faculties_stats, get_live_books_stats, get_live_daily_visits, get_patron_category, _find_cached_live_member
 from .exports import export_excel_response, export_pdf_response
 from django.db import connections
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 
 def get_date_range(request):
     today = date.today()
@@ -31,6 +31,129 @@ def api_admin_badges(request):
         'pending_claims': RedemptionClaim.objects.filter(status='pending').count(),
         'pending_registrations': SeminarRegistration.objects.filter(status='registered').count()
     })
+
+
+def api_admin_job_status(request, job_id):
+    if not request.user.is_authenticated or not request.user.is_staff:
+        return JsonResponse({'success': False, 'error': 'Unauthorized'}, status=403)
+    from .admin_jobs import get_job
+    job = get_job(job_id)
+    if not job:
+        return JsonResponse({'success': False, 'error': 'Job tidak ditemukan atau sudah kedaluwarsa.'}, status=404)
+    if job.get('owner_id') not in (None, request.user.pk) and not request.user.is_superuser:
+        return JsonResponse({'success': False, 'error': 'Forbidden'}, status=403)
+    return JsonResponse({'success': True, 'job': job})
+
+
+def api_admin_job_cancel(request, job_id):
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+    if not request.user.is_authenticated or not request.user.is_staff:
+        return JsonResponse({'success': False, 'error': 'Unauthorized'}, status=403)
+    from .admin_jobs import cancel_job, get_job
+    job = get_job(job_id)
+    if not job:
+        return JsonResponse({'success': False, 'error': 'Job tidak ditemukan.'}, status=404)
+    if job.get('owner_id') not in (None, request.user.pk) and not request.user.is_superuser:
+        return JsonResponse({'success': False, 'error': 'Forbidden'}, status=403)
+    updated = cancel_job(job_id)
+    return JsonResponse({'success': True, 'job': updated})
+
+
+def _rate_store():
+    try:
+        return caches['admin_jobs']
+    except Exception:
+        return cache
+
+
+def _get_client_ip(request):
+    xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
+    if xff:
+        return xff.split(',')[0].strip() or '0.0.0.0'
+    return request.META.get('REMOTE_ADDR') or '0.0.0.0'
+
+
+def _rate_key(scope, identifier):
+    digest = hashlib.sha256(f"{scope}:{identifier}".encode('utf-8')).hexdigest()[:24]
+    return f"rl_{scope}_{digest}"
+
+
+def _is_rate_limited(scope, identifier, limit=5):
+    return int(_rate_store().get(_rate_key(scope, identifier)) or 0) >= limit
+
+
+def _record_rate_failure(scope, identifier, window_seconds=600):
+    store = _rate_store()
+    key = _rate_key(scope, identifier)
+    count = int(store.get(key) or 0) + 1
+    store.set(key, count, window_seconds)
+    return count
+
+
+def _clear_rate_limit(scope, identifier):
+    _rate_store().delete(_rate_key(scope, identifier))
+
+
+def health_check(request):
+    """Lightweight readiness endpoint verifying DB connection and cache round-trip."""
+    checks = {'status': 'ok', 'db': 'ok', 'cache': 'ok'}
+    http_status = 200
+    try:
+        with connections['default'].cursor() as cursor:
+            cursor.execute('SELECT 1')
+            cursor.fetchone()
+    except Exception:
+        checks['db'] = 'error'
+        checks['status'] = 'degraded'
+        http_status = 503
+
+    try:
+        cache.set('_health_ping', '1', 10)
+        if cache.get('_health_ping') != '1':
+            raise RuntimeError('Cache read mismatch')
+    except Exception:
+        checks['cache'] = 'error'
+        checks['status'] = 'degraded'
+        http_status = 503
+
+    return JsonResponse(checks, status=http_status)
+
+
+def certificate_verify_page(request):
+    """Public verification page checking seminar certificate authenticity by number."""
+    query = (request.GET.get('nomor') or '').strip()
+    reg = None
+    recipient_name = ''
+    if query:
+        reg = (
+            SeminarRegistration.objects.select_related('seminar')
+            .filter(certificate_number__iexact=query, status='attended')
+            .order_by('-attended_at')
+            .first()
+        )
+        if reg:
+            from .cert_utils import _resolve_participant_contact
+            recipient_name, _ = _resolve_participant_contact(reg)
+            recipient_name = recipient_name or reg.member_id
+
+    return render(request, 'leaderboard/certificate_verify.html', {
+        'query': query,
+        'checked': bool(query),
+        'registration': reg,
+        'recipient_name': recipient_name,
+    })
+
+
+def api_seminar_calendar_ics(request, seminar_id):
+    """Export a seminar event as an iCalendar (.ics) file."""
+    from .cert_utils import build_seminar_ics_payload
+
+    sem = get_object_or_404(Seminar, pk=seminar_id)
+    payload = build_seminar_ics_payload(sem, portal_url=request.build_absolute_uri('/seminar/'))
+    resp = HttpResponse(payload, content_type='text/calendar; charset=utf-8')
+    resp['Content-Disposition'] = f'attachment; filename="seminar-{sem.id}.ics"'
+    return resp
 
 def cache_page_server_only(timeout):
     def decorator(view_func):
@@ -762,6 +885,13 @@ def api_seminar_verify_owner(request):
     if not member_id or not email_input:
         return JsonResponse({'success': False, 'error': 'NIM dan Email wajib diisi.'}, status=400)
 
+    rl_id = f"{_get_client_ip(request)}:{member_id}"
+    if _is_rate_limited('verify_owner', rl_id, limit=5):
+        return JsonResponse({
+            'success': False,
+            'error': 'Terlalu banyak percobaan verifikasi gagal. Coba lagi dalam beberapa menit.',
+        }, status=429)
+
     valid_emails = _get_owner_verification_emails(member_id)
     if not valid_emails:
         return JsonResponse({
@@ -770,11 +900,13 @@ def api_seminar_verify_owner(request):
         }, status=404)
 
     if email_input not in valid_emails:
+        _record_rate_failure('verify_owner', rl_id, window_seconds=600)
         return JsonResponse({
             'success': False,
             'error': 'Email tidak cocok dengan data pemilik NIM di perpustakaan.'
         }, status=403)
 
+    _clear_rate_limit('verify_owner', rl_id)
     _mark_seminar_nim_verified(request, member_id)
     return JsonResponse({
         'success': True,
@@ -833,8 +965,8 @@ def api_seminar_list(request):
     member_id = request.GET.get('member_id', '').strip().upper()
     identity_verified = _is_seminar_member_verified(request, member_id) if member_id else False
 
-    # Show all seminars ordered by date (newest first)
-    seminars = Seminar.objects.all().order_by('-date')
+    # Show all seminars ordered by date (newest first) with registration counts
+    seminars = Seminar.objects.annotate(registered_total=Count('registrations')).order_by('-date')
 
     registration_map = {}
     member_info = None
@@ -890,6 +1022,11 @@ def api_seminar_list(request):
             else:
                 has_meeting_link_locked = True
 
+        reg_count = int(getattr(sem, 'registered_total', 0) or 0)
+        max_participants = int(getattr(sem, 'max_participants', 0) or 0)
+        remaining_quota = max(0, max_participants - reg_count) if max_participants > 0 else None
+        is_full = bool(max_participants > 0 and reg_count >= max_participants)
+
         seminar_list.append({
             'id': sem.id,
             'title': sem.title,
@@ -911,6 +1048,11 @@ def api_seminar_list(request):
             'date_formatted': sem.date.strftime('%d %B %Y %H:%M'),
             'points_register': sem.points_register,
             'points_attend': sem.points_attend,
+            'max_participants': max_participants,
+            'registered_count': reg_count,
+            'remaining_quota': remaining_quota,
+            'is_full': is_full,
+            'calendar_url': f'/api/seminar/{sem.id}/calendar.ics',
             'is_open': is_open,
             'is_upcoming': is_upcoming,
             'is_closed': is_closed,
@@ -987,17 +1129,18 @@ def api_register_seminar(request):
     if now > seminar.registration_close:
         return JsonResponse({'success': False, 'error': 'Pendaftaran seminar sudah ditutup.'}, status=400)
         
-    # Check duplicate
-    existing_reg = SeminarRegistration.objects.filter(seminar=seminar, member_id=member_id).first()
-    if existing_reg:
-        return JsonResponse({'success': False, 'error': 'Anda sudah terdaftar untuk seminar ini.'}, status=400)
-        
-    # Process registration in transaction
+    # Process registration with atomic seminar row lock for accurate quota enforcement
     from django.db import transaction
     try:
         with transaction.atomic():
+            locked_seminar = Seminar.objects.select_for_update().get(pk=seminar.pk)
+            if SeminarRegistration.objects.filter(seminar=locked_seminar, member_id=member_id).exists():
+                return JsonResponse({'success': False, 'error': 'Anda sudah terdaftar untuk seminar ini.'}, status=400)
+            if locked_seminar.max_participants > 0 and locked_seminar.registrations.count() >= locked_seminar.max_participants:
+                return JsonResponse({'success': False, 'error': 'Kuota peserta untuk seminar ini sudah penuh.'}, status=400)
+
             SeminarRegistration.objects.create(
-                seminar=seminar,
+                seminar=locked_seminar,
                 member_id=member_id,
                 email=effective_email,
                 email_manual=is_manual_email,
@@ -1005,9 +1148,9 @@ def api_register_seminar(request):
             )
             PointTransaction.objects.create(
                 cardnumber=member_id,
-                amount=seminar.points_register,
+                amount=locked_seminar.points_register,
                 transaction_type='seminar',
-                description=f"Pendaftaran Seminar: {seminar.title}"
+                description=f"Pendaftaran Seminar: {locked_seminar.title}"
             )
 
         if email_input and email_input in preexisting_valid_emails:
@@ -1095,12 +1238,22 @@ def api_claim_seminar_attendance(request):
         
     seminar = reg.seminar
     
-    # Check active & code
+    # Check active & code with brute-force rate limiting
+    rl_id = f"{_get_client_ip(request)}:{seminar_id}:{member_id}"
+    if _is_rate_limited('seminar_claim', rl_id, limit=5):
+        return JsonResponse({
+            'success': False,
+            'error': 'Terlalu banyak percobaan kode klaim salah. Coba lagi dalam beberapa menit.',
+        }, status=429)
+
     if not seminar.claim_code_active:
         return JsonResponse({'success': False, 'error': 'Klaim kehadiran untuk seminar ini belum diaktifkan oleh panitia.'}, status=400)
         
     if seminar.claim_code.upper() != claim_code:
+        _record_rate_failure('seminar_claim', rl_id, window_seconds=600)
         return JsonResponse({'success': False, 'error': 'Kode klaim yang dimasukkan salah.'}, status=400)
+
+    _clear_rate_limit('seminar_claim', rl_id)
         
     # Claim points in transaction
     from django.db import transaction
@@ -1164,10 +1317,11 @@ def _get_kiosk_point_policies():
 
 
 def _get_kiosk_active_seminars():
-    """Return upcoming or still-open seminars ordered soonest first."""
+    """Return upcoming or still-open seminars ordered soonest first with registration counts."""
     now = timezone.now()
     return list(
-        Seminar.objects.filter(Q(registration_close__gte=now) | Q(date__gte=now))
+        Seminar.objects.annotate(registered_total=Count('registrations'))
+        .filter(Q(registration_close__gte=now) | Q(date__gte=now))
         .order_by('date')[:6]
     )
 
@@ -1177,7 +1331,15 @@ def _build_kiosk_live_payload():
     now = timezone.now()
     seminars_data = []
     for sem in _get_kiosk_active_seminars():
-        if now < sem.registration_open:
+        reg_count = int(getattr(sem, 'registered_total', 0) or 0)
+        max_participants = int(getattr(sem, 'max_participants', 0) or 0)
+        remaining_quota = max(0, max_participants - reg_count) if max_participants > 0 else None
+        is_full = bool(max_participants > 0 and reg_count >= max_participants)
+
+        if is_full and now <= sem.registration_close:
+            reg_status = 'Kuota Penuh'
+            reg_state = 'closed'
+        elif now < sem.registration_open:
             reg_status = 'Segera Dibuka'
             reg_state = 'upcoming'
         elif now <= sem.registration_close:
@@ -1197,6 +1359,10 @@ def _build_kiosk_live_payload():
             'description': sem.description,
             'image_url': sem.image.url if sem.image else None,
             'points_attend': sem.points_attend,
+            'max_participants': max_participants,
+            'registered_count': reg_count,
+            'remaining_quota': remaining_quota,
+            'is_full': is_full,
             'date_label': timezone.localtime(sem.date).strftime('%d %b %Y'),
             'time_label': timezone.localtime(sem.date).strftime('%H:%M WIB'),
             'reg_window': f"{timezone.localtime(sem.registration_open).strftime('%d %b')} - {timezone.localtime(sem.registration_close).strftime('%d %b %Y')}",

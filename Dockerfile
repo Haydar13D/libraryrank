@@ -29,4 +29,4 @@ EXPOSE 8000
 
 # Entrypoint script ensures SSL certs exist before starting Gunicorn
 ENTRYPOINT ["/bin/sh", "/app/entrypoint.sh"]
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--certfile", "/app/cert.pem", "--keyfile", "/app/key.pem", "--workers", "2", "--reload", "libraryrank.wsgi:application"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--certfile", "/app/cert.pem", "--keyfile", "/app/key.pem", "--workers", "2", "--reload", "config.wsgi:application"]

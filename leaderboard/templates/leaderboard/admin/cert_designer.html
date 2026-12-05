@@ -12,6 +12,17 @@
             </div>
         </div>
         <div class="cert-card-actions">
+            {% if obj and obj.pk and obj.cert_template %}
+            <a id="btn-preview-real-pdf"
+               href="{% url 'admin:preview_seminar_certificate' obj.pk %}"
+               data-base-url="{% url 'admin:preview_seminar_certificate' obj.pk %}"
+               target="_blank"
+               rel="noopener"
+               class="cert-btn-preview-pdf">
+                {% ui_icon 'file_text' 14 '2' %}
+                Uji PDF Asli
+            </a>
+            {% endif %}
             <button type="button" id="btn-open-fullscreen-modal" class="cert-btn-fullscreen">
                 {% ui_icon 'maximize' 14 '2.2' %}
                 Buka Studio Kanvas
@@ -53,6 +64,16 @@
                 <div class="cert-tag-nim-inline">
                     <span>NIM</span>
                     <span class="cert-badge-nim-xy">50% · 630px</span>
+                </div>
+            </div>
+        </div>
+
+        <div id="cert-inline-el-qr" class="cert-drag-layer cert-drag-layer--qr">
+            <div class="cert-box-qr-inline">
+                <div class="cert-qr-dummy">QR</div>
+                <div class="cert-tag-qr">
+                    <span>QR VERIFIKASI</span>
+                    <span class="cert-badge-qr-xy">85% · 780px</span>
                 </div>
             </div>
         </div>
@@ -125,6 +146,16 @@
                         <div class="cert-tag-nim-modal">
                             <span>NIM</span>
                             <span class="cert-badge-nim-xy">50% · 630px</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="cert-modal-el-qr" class="cert-drag-layer cert-drag-layer--qr">
+                    <div class="cert-box-qr-modal">
+                        <div class="cert-qr-dummy cert-qr-dummy--modal">QR</div>
+                        <div class="cert-tag-qr">
+                            <span>QR VERIFIKASI</span>
+                            <span class="cert-badge-qr-xy">85% · 780px</span>
                         </div>
                     </div>
                 </div>
@@ -255,6 +286,36 @@
                             <span class="cert-badge-number-y cert-field-val">320px</span>
                         </label>
                         <input type="range" id="modal-slider-number-y" class="cert-range cert-range--cyan" min="0" max="2500" step="5">
+                    </div>
+                </div>
+            </div>
+
+            <div class="cert-panel-section">
+                <div class="cert-panel-section-head">
+                    <strong class="cert-panel-section-title cert-panel-section-title--purple">
+                        {% ui_icon 'award' 14 2 %} QR Verifikasi Keaslian
+                    </strong>
+                    <label class="cert-check-label">
+                        <input type="checkbox" id="modal-chk-show-qr" class="cert-check-input">
+                        Tampilkan
+                    </label>
+                </div>
+
+                <div id="modal-qr-controls-wrap">
+                    <div class="cert-field-group">
+                        <label class="cert-field-label">
+                            <span>Horizontal QR (X):</span>
+                            <span class="cert-badge-qr-x cert-field-val">85%</span>
+                        </label>
+                        <input type="range" id="modal-slider-qr-x" class="cert-range cert-range--purple" min="0" max="100" step="1">
+                    </div>
+
+                    <div>
+                        <label class="cert-field-label">
+                            <span>Vertikal QR (Y):</span>
+                            <span class="cert-badge-qr-y cert-field-val">780px</span>
+                        </label>
+                        <input type="range" id="modal-slider-qr-y" class="cert-range cert-range--purple" min="0" max="2500" step="5">
                     </div>
                 </div>
             </div>

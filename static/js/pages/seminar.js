@@ -155,6 +155,9 @@ function renderSeminarCards(seminars) {
     } else if (sem.is_closed) {
       statusBadge = '<span class="sem-status-tag sem-status-tag--closed">Ditutup</span>';
       actionBtnHtml = `<div class="sem-btn-disabled">Pendaftaran Ditutup</div>`;
+    } else if (sem.is_full) {
+      statusBadge = '<span class="sem-status-tag sem-status-tag--closed">Kuota Penuh</span>';
+      actionBtnHtml = `<div class="sem-btn-disabled">Kuota Peserta Penuh</div>`;
     } else {
       statusBadge = '<span class="sem-status-tag sem-status-tag--open"><span class="live-dot" aria-hidden="true"></span>Dibuka</span>';
       actionBtnHtml = `<button type="button" class="sem-btn-primary" data-action="open-reg" data-sem-id="${escapeHtml(String(sem.id))}" data-sem-title="${safeTitle}" data-points="${escapeHtml(String(sem.points_register))}">Daftar Acara (+${sem.points_register} XP)</button>`;
@@ -252,6 +255,12 @@ function renderSeminarCards(seminars) {
                 <span><strong>Waktu:</strong> ${escapeHtml(sem.date_formatted || '')}</span>
               </div>
               ${locationMeta}
+              ${Number(sem.max_participants || 0) > 0 ? `
+                <div class="sem-meta-item">
+                  ${ICONS.user(13)}
+                  <span><strong>Kuota:</strong> ${sem.is_full ? `Penuh (${sem.max_participants} peserta)` : `Sisa ${sem.remaining_quota} dari ${sem.max_participants} kursi`}</span>
+                </div>
+              ` : ''}
             </div>
 
             ${sem.description ? `<p class="sem-card-desc">${escapeHtml(sem.description)}</p>` : ''}
@@ -260,12 +269,18 @@ function renderSeminarCards(seminars) {
           <div class="sem-card-footer">
             ${zoomAreaHtml}
             ${actionBtnHtml}
+            <a href="${escapeHtml(sem.calendar_url || `/api/seminar/${sem.id}/calendar.ics`)}" download class="sem-btn-calendar">
+              ${ICONS.calendar(13)}
+              Simpan ke Kalender (.ics)
+            </a>
           </div>
         </div>
       </div>
     `;
   }).join('');
 }
+
+let pendingDeepLinkClaimId = new URLSearchParams(window.location.search).get('klaim');
 
 async function loadSeminars() {
   const nimInput = document.getElementById('nimInput');
@@ -301,6 +316,13 @@ async function loadSeminars() {
       }
       updateMemberBanner(currentMemberInfo, loadedSeminarsList);
       applyFiltersAndRender();
+      if (pendingDeepLinkClaimId) {
+        const targetSem = loadedSeminarsList.find((s) => String(s.id) === String(pendingDeepLinkClaimId));
+        pendingDeepLinkClaimId = null;
+        if (targetSem && targetSem.reg_status !== 'attended') {
+          openQuickClaimModal(targetSem.id, targetSem.title, targetSem.points_attend);
+        }
+      }
     } else if (container) {
       container.innerHTML = `
         <div style="grid-column: 1/-1; text-align: center; padding: 40px; color: var(--red); background: var(--surface); border-radius: var(--radius-lg); border: 1px solid var(--border);">

@@ -28,6 +28,22 @@ Django + MySQL/MariaDB leaderboard system built for **Koha ILS** universities.
 
 ---
 
+## 📁 Struktur Folder Proyek
+
+| Folder | Fungsi |
+|---|---|
+| `config/` | Konfigurasi proyek Django (`settings.py`, `urls.py`, `wsgi.py`). |
+| `leaderboard/` | Aplikasi utama Django (`models.py`, `views.py`, `admin.py`, `migrations/`, `tests/`, `templates/leaderboard/`). |
+| `static/` | File sumber aset frontend (CSS, JS, gambar). |
+| `staticfiles/` | Output otomatis `collectstatic` (WhiteNoise) — jangan diedit manual. |
+| `media/` | File upload (poster seminar, template sertifikat, PDF sertifikat peserta). |
+| `templates/` | Override template Admin/Unfold global. |
+| `scripts/` | Skrip resmi seed & maintenance database. |
+| `docs/` | Dokumentasi teknis & catatan audit (`docs/audit/`). |
+| `scratch/` | Skrip uji coba lokal (diabaikan oleh `.gitignore`). |
+
+---
+
 ## 🚀 Quick Start — Run Locally
 
 ### Step 1 — Prerequisites
@@ -292,7 +308,7 @@ All support `?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD&q=search`
 → Wrong password in `.env`. Double-check `DB_PASSWORD`.
 
 **`ModuleNotFoundError: No module named 'MySQLdb'`**
-→ Run `pip install mysqlclient`. If it fails to compile or install on Windows, **no worries!** The project features an automatic fallback inside `libraryrank/__init__.py` that seamlessly maps `PyMySQL` (which is pre-packaged in `requirements.txt`) as `MySQLdb` so you can run the server immediately without compiling C binary drivers.
+→ Run `pip install mysqlclient`. If it fails to compile or install on Windows, **no worries!** The project features an automatic fallback inside `config/__init__.py` that seamlessly maps `PyMySQL` (which is pre-packaged in `requirements.txt`) as `MySQLdb` so you can run the server immediately without compiling C binary drivers.
 
 **`sync_from_koha` says "Cannot connect to Koha"**
 → Check `KOHA_DB_*` values in `.env`. Make sure the `koha_reader` user has `SELECT` on `koha.*`.

@@ -25,7 +25,7 @@ sys.stdout.reconfigure(encoding='utf-8') if hasattr(sys.stdout, 'reconfigure') e
 from datetime import date, timedelta, datetime
 import random
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'libraryrank.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 django.setup()
 
 from django.contrib.auth.models import User

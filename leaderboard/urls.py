@@ -24,15 +24,20 @@ urlpatterns = [
     path('api/redeem/request-otp/', views.api_request_otp, name='api_request_otp'),
     path('api/redeem/confirm/', views.api_verify_otp_and_redeem, name='api_verify_otp_and_redeem'),
 
-    # Seminar routes
+    # Seminar & Certificate routes
     path('seminar/', views.seminar_page, name='seminar_page'),
+    path('sertifikat/cek/', views.certificate_verify_page, name='certificate_verify_page'),
+    path('health/', views.health_check, name='health_check'),
     path('api/seminar/list/', views.api_seminar_list, name='api_seminar_list'),
+    path('api/seminar/<int:seminar_id>/calendar.ics', views.api_seminar_calendar_ics, name='api_seminar_calendar_ics'),
     path('api/seminar/lookup-email/', views.api_seminar_lookup_email, name='api_seminar_lookup_email'),
     path('api/seminar/verify-owner/', views.api_seminar_verify_owner, name='api_seminar_verify_owner'),
     path('api/seminar/update-email/', views.api_seminar_update_email, name='api_seminar_update_email'),
     path('api/seminar/register/', views.api_register_seminar, name='api_register_seminar'),
     path('api/seminar/claim/', views.api_claim_seminar_attendance, name='api_claim_seminar_attendance'),
     path('api/admin/badges/', views.api_admin_badges, name='api_admin_badges'),
+    path('api/admin/jobs/<str:job_id>/', views.api_admin_job_status, name='api_admin_job_status'),
+    path('api/admin/jobs/<str:job_id>/cancel/', views.api_admin_job_cancel, name='api_admin_job_cancel'),
 
     # Public Integration API (Secured by API Key)
     path('api/docs/', TemplateView.as_view(template_name='leaderboard/swagger.html'), name='swagger_ui'),

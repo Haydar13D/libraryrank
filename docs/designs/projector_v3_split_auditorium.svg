@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2040" height="1200" viewBox="0 0 2040 1200" fill="none">
+  <title>UMSLibrary Proyektor - Versi C: Balanced Poster Left + Action Stack Right (1920 x 1080)</title>
+  <rect width="2040" height="1200" fill="#E5E7EB"/>
+  <text x="60" y="42" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#0F172A">Versi C: Visual Poster Besar Kiri + Panel Kode &amp; QR Terpadu Kanan (1920 x 1080)</text>
+
+  <g id="Artboard_Proj_V_C" transform="translate(60, 64)">
+    <rect width="1920" height="1080" fill="#F7F7F4"/>
+
+    <!-- Header -->
+    <g transform="translate(72, 34)">
+      <text x="0" y="34" font-family="Manrope, Inter, Arial, sans-serif" font-size="22" font-weight="800" fill="#2F3185">UMSLibrary</text>
+      <text x="148" y="34" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="600" fill="#334155">UPT Perpustakaan UMS</text>
+      <line x1="0" y1="62" x2="1776" y2="62" stroke="#E5E7EB" stroke-width="1.5"/>
+      <rect x="1406" y="6" width="176" height="42" rx="6" fill="#FFFFFF" stroke="#CBD0D8"/>
+      <text x="1494" y="32" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#0F172A">Kembali ke Seminar</text>
+      <rect x="1596" y="6" width="180" height="42" rx="6" fill="#2F3185"/>
+      <text x="1686" y="32" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF">Nonaktifkan Kode</text>
+    </g>
+
+    <!-- Left 52%: Event Identity + Full Uncropped Poster Frame -->
+    <g transform="translate(72, 124)">
+      <rect width="920" height="908" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+      <text x="40" y="48" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="600" fill="#334155">Pelatihan · Daring (Zoom) · E-Sertifikat PDF</text>
+      <text x="40" y="96" font-family="Manrope, Inter, Arial, sans-serif" font-size="34" font-weight="800" fill="#0F172A">Strategi Penelusuran E-Journal</text>
+      <text x="40" y="138" font-family="Manrope, Inter, Arial, sans-serif" font-size="34" font-weight="800" fill="#0F172A">Internasional (Scopus, IEEE)</text>
+      <text x="40" y="176" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="500" fill="#334155">Tim Pustakawan Referensi · 20 Des 2026, 09:00 WIB</text>
+
+      <!-- Large Clean Uncropped Poster Area -->
+      <rect x="40" y="210" width="840" height="580" rx="6" fill="#F3F4F6" stroke="#CBD0D8" stroke-width="1.5"/>
+      <rect x="70" y="238" width="780" height="524" rx="4" fill="#FEF3C7" stroke="#D97706"/>
+      <text x="460" y="488" text-anchor="middle" font-family="Manrope, Inter, Arial, sans-serif" font-size="32" font-weight="800" fill="#92400E">POSTER ACARA (UTUH / CONTAIN)</text>
+      <text x="460" y="528" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="600" fill="#B45309">Mendukung banner horizontal (16:9 / 4:3) maupun vertikal</text>
+
+      <!-- Bottom Live Attendance Strip -->
+      <line x1="40" y1="822" x2="880" y2="822" stroke="#E5E7EB" stroke-width="1.5"/>
+      <text x="40" y="874" font-family="Inter, Arial, sans-serif" font-size="28" font-weight="800" fill="#059669">84</text>
+      <text x="84" y="874" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="600" fill="#334155">/ 120 Hadir</text>
+      <text x="212" y="874" font-family="Inter, Arial, sans-serif" font-size="28" font-weight="800" fill="#0F172A">116</text>
+      <text x="276" y="874" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="600" fill="#334155">Terdaftar</text>
+      <rect x="540" y="860" width="340" height="10" rx="4" fill="#EAECEF"/>
+      <rect x="540" y="860" width="238" height="10" rx="4" fill="#059669"/>
+    </g>
+
+    <!-- Right 48%: Top Claim Code Card + Bottom UMS Navy QR Panel -->
+    <g transform="translate(1020, 124)">
+      <!-- Top Claim Code Card -->
+      <rect width="828" height="320" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+      <text x="414" y="64" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="700" fill="#059669">Klaim Kehadiran Dibuka (+15 XP)</text>
+      <rect x="44" y="92" width="740" height="156" rx="6" fill="#F3F4F6" stroke="#CBD0D8" stroke-width="1.5"/>
+      <text x="414" y="196" text-anchor="middle" font-family="JetBrains Mono, Consolas, monospace" font-size="78" font-weight="800" letter-spacing="10" fill="#2F3185">SCOPUS-26</text>
+      <text x="414" y="288" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="500" fill="#334155">Ketik kode presensi ini pada halaman Portal Seminar</text>
+
+      <!-- Bottom UMS Navy QR Card -->
+      <g transform="translate(0, 344)">
+        <rect width="828" height="564" rx="8" fill="#2F3185"/>
+        <text x="414" y="64" text-anchor="middle" font-family="Manrope, Inter, Arial, sans-serif" font-size="26" font-weight="800" fill="#FFFFFF">Pindai QR untuk Klaim</text>
+        <rect x="244" y="96" width="340" height="340" rx="6" fill="#FFFFFF"/>
+        <g transform="translate(278, 130)">
+          <rect x="0" y="0" width="80" height="80" rx="4" fill="#0F172A"/>
+          <rect x="12" y="12" width="56" height="56" rx="2" fill="#FFFFFF"/>
+          <rect x="26" y="26" width="28" height="28" fill="#0F172A"/>
+          <rect x="192" y="0" width="80" height="80" rx="4" fill="#0F172A"/>
+          <rect x="204" y="12" width="56" height="56" rx="2" fill="#FFFFFF"/>
+          <rect x="218" y="26" width="28" height="28" fill="#0F172A"/>
+          <rect x="0" y="192" width="80" height="80" rx="4" fill="#0F172A"/>
+          <rect x="12" y="204" width="56" height="56" rx="2" fill="#FFFFFF"/>
+          <rect x="26" y="218" width="28" height="28" fill="#0F172A"/>
+          <rect x="108" y="108" width="56" height="56" fill="#2F3185"/>
+          <rect x="102" y="16" width="68" height="24" fill="#0F172A"/>
+          <rect x="190" y="108" width="66" height="30" fill="#0F172A"/>
+          <rect x="104" y="196" width="68" height="44" fill="#0F172A"/>
+          <rect x="198" y="198" width="56" height="56" fill="#0F172A"/>
+        </g>
+        <rect x="134" y="464" width="560" height="44" rx="4" fill="#1C1E57"/>
+        <text x="414" y="492" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="16" fill="#E0E7FF">libraryrank.ums.ac.id/seminar/?klaim=3</text>
+      </g>
+    </g>
+  </g>
+</svg>

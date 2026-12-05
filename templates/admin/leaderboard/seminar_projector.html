@@ -1,0 +1,508 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proyektor Presensi: {{ seminar.title }} | UMSLibrary</title>
+  <link rel="icon" type="image/png" href="{% static 'img/logo4.png' %}">
+  <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      padding: 24px 36px 28px;
+      gap: 24px;
+    }
+    a, button {
+      cursor: pointer;
+    }
+    a:focus-visible, button:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .proj-header {
+      max-width: 1320px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .proj-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .proj-logo {
+      height: 36px;
+      width: auto;
+      display: block;
+    }
+    [data-theme="light"] .proj-logo-dark { display: none; }
+    [data-theme="dark"] .proj-logo-light { display: none; }
+    .proj-brand-text {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .proj-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .proj-btn {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-active);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .proj-btn:hover {
+      background: var(--surface2);
+    }
+    .proj-btn--primary {
+      background: #2F3185;
+      border-color: #2F3185;
+      color: #FFFFFF;
+    }
+    .proj-btn--primary:hover {
+      background: #23256B;
+    }
+    .proj-icon-btn {
+      width: 40px;
+      padding: 0;
+      justify-content: center;
+    }
+    .proj-icon-btn svg {
+      display: block;
+      flex-shrink: 0;
+    }
+    #projToggleBtn[data-active="true"] .icon-lock,
+    #projToggleBtn[data-active="false"] .icon-unlock {
+      display: none;
+    }
+    [data-theme="light"] #projThemeBtn .icon-sun,
+    [data-theme="dark"] #projThemeBtn .icon-moon {
+      display: none;
+    }
+
+    .proj-main {
+      flex: 1;
+      max-width: 1320px;
+      width: 100%;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(350px, 0.92fr);
+      gap: 20px;
+      align-items: stretch;
+    }
+
+    .proj-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .proj-event-head {
+      min-width: 0;
+    }
+    .proj-taxonomy {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .proj-title {
+      margin: 0 0 8px;
+      font-family: var(--font-heading);
+      font-size: clamp(1.45rem, 2.2vw, 2rem);
+      font-weight: 800;
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+    .proj-meta {
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+    .proj-desc {
+      margin: 10px 0 0;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      color: var(--text-secondary);
+    }
+    .proj-poster-stage {
+      flex: 1;
+      min-height: 220px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .proj-poster-img {
+      display: block;
+      max-width: 100%;
+      max-height: 440px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      border-radius: var(--radius-sm);
+    }
+
+    .proj-right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      min-width: 0;
+    }
+    .proj-code-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px 24px;
+      text-align: center;
+    }
+    .proj-state-line {
+      font-size: 0.88rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .proj-state-line--open { color: var(--green); }
+    .proj-state-line--closed { color: var(--gold); }
+    .proj-code-box {
+      background: var(--surface2);
+      border: 1px solid var(--border-active);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+    }
+    .proj-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: clamp(2rem, 3.8vw, 3.4rem);
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      padding-left: 0.14em;
+      color: var(--primary);
+      line-height: 1.08;
+      overflow-wrap: anywhere;
+    }
+
+    .proj-stats-bar {
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 20px;
+    }
+    .proj-stat-group {
+      display: flex;
+      align-items: baseline;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .proj-stat-item {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .proj-stat-num {
+      font-size: 1.6rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+    .proj-stat-num--green {
+      color: var(--green);
+    }
+    .proj-stat-label {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .proj-progress-wrap {
+      flex: 1 1 160px;
+      max-width: 220px;
+    }
+    .proj-progress-track {
+      width: 100%;
+      height: 8px;
+      border-radius: var(--radius-sm);
+      background: var(--surface3);
+      overflow: hidden;
+    }
+    .proj-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--green);
+      transition: width 0.3s ease;
+    }
+
+    .proj-qr-aside {
+      flex: 1;
+      background: #2F3185;
+      color: #FFFFFF;
+      border-radius: var(--radius-lg);
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 12px;
+    }
+    [data-theme="dark"] .proj-qr-aside {
+      background: #1C1E57;
+      border: 1px solid var(--border);
+    }
+    .proj-qr-heading {
+      margin: 0;
+      font-family: var(--font-heading);
+      font-size: 1.2rem;
+      font-weight: 800;
+    }
+    .proj-qr-box {
+      background: #FFFFFF;
+      padding: 14px;
+      border-radius: var(--radius-md);
+      line-height: 0;
+    }
+    .proj-qr-box svg {
+      width: clamp(240px, min(28vw, 36vh), 360px);
+      height: clamp(240px, min(28vw, 36vh), 360px);
+      display: block;
+    }
+    .proj-qr-url {
+      width: 100%;
+      background: rgba(15, 23, 42, 0.35);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.78rem;
+      color: #E0E7FF;
+      word-break: break-all;
+    }
+    .proj-qr-note {
+      margin: 0;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: #E0E7FF;
+    }
+
+    @media (max-width: 960px) {
+      body { padding: 16px; }
+      .proj-main { grid-template-columns: 1fr; }
+      .proj-panel, .proj-code-card, .proj-qr-aside { padding: 20px; }
+      .proj-poster-stage { min-height: 180px; }
+      .proj-poster-img { max-height: 300px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="proj-header">
+    <div class="proj-brand">
+      <img src="{% static 'img/ums-lib-light.png' %}" alt="Logo UMS Library" width="120" height="36" class="proj-logo proj-logo-light">
+      <img src="{% static 'img/logo4.png' %}" alt="Logo UMS Library" width="36" height="36" class="proj-logo proj-logo-dark">
+      <span class="proj-brand-text">UPT Perpustakaan UMS</span>
+    </div>
+
+    <nav class="proj-nav" aria-label="Kontrol Proyektor">
+      <a href="{% url 'admin:leaderboard_seminar_change' seminar.pk %}" class="proj-btn">Kembali ke Seminar</a>
+      <a href="{% url 'admin:toggle_seminar_claim_code' seminar.pk %}?next=projector" id="projToggleBtn"
+         class="proj-btn proj-icon-btn{% if seminar.claim_code_active %} proj-btn--primary{% endif %}"
+         data-active="{% if seminar.claim_code_active %}true{% else %}false{% endif %}"
+         title="{% if seminar.claim_code_active %}Nonaktifkan Kode{% else %}Aktifkan Kode{% endif %}"
+         aria-label="{% if seminar.claim_code_active %}Nonaktifkan Kode{% else %}Aktifkan Kode{% endif %}">
+        <svg class="icon-unlock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+        </svg>
+        <svg class="icon-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+      </a>
+      <button type="button" id="projThemeBtn" class="proj-btn proj-icon-btn" title="Ganti ke Mode Gelap" aria-label="Ganti ke Mode Gelap">
+        <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="5"></circle>
+          <line x1="12" y1="1" x2="12" y2="3"></line>
+          <line x1="12" y1="21" x2="12" y2="23"></line>
+          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+          <line x1="1" y1="12" x2="3" y2="12"></line>
+          <line x1="21" y1="12" x2="23" y2="12"></line>
+          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+        </svg>
+        <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
+    </nav>
+  </header>
+
+  <main class="proj-main">
+    <section class="proj-panel">
+      <div class="proj-event-head">
+        <div class="proj-taxonomy">
+          {{ seminar.get_category_display }} &middot; {{ seminar.get_event_mode_display }}{% if seminar.cert_template %} &middot; E-Sertifikat PDF{% endif %}
+        </div>
+        <h1 class="proj-title">{{ seminar.title }}</h1>
+        <div class="proj-meta">
+          {{ seminar.speaker }} &middot; {{ seminar.date|date:"d F Y, H:i" }} WIB{% if seminar.location %} &middot; {{ seminar.location }}{% endif %}
+        </div>
+        {% if seminar.description %}
+        <p class="proj-desc">
+          {% if seminar.image %}{{ seminar.description|truncatewords:20 }}{% else %}{{ seminar.description|truncatewords:48 }}{% endif %}
+        </p>
+        {% endif %}
+      </div>
+
+      {% if seminar.image %}
+      <div class="proj-poster-stage">
+        <img src="{{ seminar.image.url }}" alt="Poster {{ seminar.title }}" class="proj-poster-img" fetchpriority="high">
+      </div>
+      {% endif %}
+
+      <div class="proj-stats-bar">
+        <div class="proj-stat-group">
+          <div class="proj-stat-item">
+            <span class="proj-stat-num proj-stat-num--green" id="projAttendedCount">{{ attended_count }}</span>
+            <span class="proj-stat-label">
+              {% if seminar.max_participants %}/ {{ seminar.max_participants }} Hadir{% else %}Peserta Hadir{% endif %}
+            </span>
+          </div>
+          <div class="proj-stat-item">
+            <span class="proj-stat-num" id="projRegisteredCount">{{ registered_count }}</span>
+            <span class="proj-stat-label">Terdaftar</span>
+          </div>
+        </div>
+
+        <div class="proj-progress-wrap" aria-label="Progres kehadiran">
+          <div class="proj-progress-track">
+            <div class="proj-progress-fill" id="projProgressBar"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="proj-right-col">
+      <section class="proj-code-card">
+        <div id="projStatusLine" class="proj-state-line {% if seminar.claim_code_active %}proj-state-line--open{% else %}proj-state-line--closed{% endif %}">
+          {% if seminar.claim_code_active %}Klaim Kehadiran Dibuka (+{{ seminar.points_attend }} XP){% else %}Klaim Belum Diaktifkan Panitia{% endif %}
+        </div>
+        <div class="proj-code-box">
+          <div class="proj-code" id="projClaimCode">{{ seminar.claim_code }}</div>
+        </div>
+      </section>
+
+      <aside class="proj-qr-aside">
+        <h2 class="proj-qr-heading">Pindai QR untuk Klaim</h2>
+        <div class="proj-qr-box">{{ qr_svg|safe }}</div>
+        <div class="proj-qr-url">{{ claim_portal_url }}</div>
+        <p class="proj-qr-note">
+          Pindai kode QR dengan kamera ponsel untuk membuka form klaim, lalu masukkan NIM dan kode <strong id="projStepCode">{{ seminar.claim_code }}</strong>.
+        </p>
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const maxQuota = {{ seminar.max_participants|default:0 }};
+      const pointsAttend = {{ seminar.points_attend|default:15 }};
+      const themeBtn = document.getElementById('projThemeBtn');
+      const applyTheme = (theme) => {
+        document.documentElement.setAttribute('data-theme', theme);
+        localStorage.setItem('projector_theme', theme);
+        if (themeBtn) {
+          const label = theme === 'dark' ? 'Ganti ke Mode Terang' : 'Ganti ke Mode Gelap';
+          themeBtn.title = label;
+          themeBtn.setAttribute('aria-label', label);
+        }
+      };
+
+      applyTheme(localStorage.getItem('projector_theme') || 'light');
+
+      themeBtn?.addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme') || 'light';
+        applyTheme(cur === 'light' ? 'dark' : 'light');
+      });
+
+      const updateProgress = (attended, registered) => {
+        const bar = document.getElementById('projProgressBar');
+        if (!bar) return;
+        const denom = maxQuota > 0 ? maxQuota : Math.max(registered, 1);
+        const pct = Math.min(100, Math.round((attended / denom) * 100));
+        bar.style.width = `${attended > 0 ? pct : 0}%`;
+      };
+
+      updateProgress({{ attended_count|default:0 }}, {{ registered_count|default:0 }});
+
+      const refreshStats = async () => {
+        try {
+          const resp = await fetch('?format=json', { credentials: 'same-origin' });
+          if (!resp.ok) return;
+          const data = await resp.json();
+          const att = document.getElementById('projAttendedCount');
+          const reg = document.getElementById('projRegisteredCount');
+          const codeEl = document.getElementById('projClaimCode');
+          const stepCodeEl = document.getElementById('projStepCode');
+          const statusLine = document.getElementById('projStatusLine');
+          const toggleBtn = document.getElementById('projToggleBtn');
+
+          if (att) att.textContent = data.attended_count;
+          if (reg) reg.textContent = data.registered_count;
+          if (codeEl && data.claim_code) codeEl.textContent = data.claim_code;
+          if (stepCodeEl && data.claim_code) stepCodeEl.textContent = data.claim_code;
+          if (statusLine) {
+            statusLine.className = 'proj-state-line ' + (data.claim_code_active ? 'proj-state-line--open' : 'proj-state-line--closed');
+            statusLine.textContent = data.claim_code_active
+              ? `Klaim Kehadiran Dibuka (+${pointsAttend} XP)`
+              : 'Klaim Belum Diaktifkan Panitia';
+          }
+          if (toggleBtn) {
+            const active = Boolean(data.claim_code_active);
+            const toggleLabel = active ? 'Nonaktifkan Kode' : 'Aktifkan Kode';
+            toggleBtn.dataset.active = active ? 'true' : 'false';
+            toggleBtn.classList.toggle('proj-btn--primary', active);
+            toggleBtn.title = toggleLabel;
+            toggleBtn.setAttribute('aria-label', toggleLabel);
+          }
+          updateProgress(Number(data.attended_count || 0), Number(data.registered_count || 0));
+        } catch (e) {}
+      };
+      setInterval(refreshStats, 5000);
+    })();
+  </script>
+</body>
+</html>

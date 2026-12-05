@@ -4,9 +4,10 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    justify-content: space-between;
+    gap: 10px;
     margin-bottom: 14px;
-    padding: 10px 12px;
+    padding: 10px 14px;
     background: #ffffff;
     border: 1px solid #e5e7eb;
     border-radius: 10px;
@@ -15,13 +16,22 @@
     background: #111827;
     border-color: #1f2937;
   }
+  .sr-event-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 320px;
+    min-width: 0;
+  }
   .sr-event-tabs-label {
     font-size: 11.5px;
     font-weight: 700;
     letter-spacing: 0.03em;
     text-transform: uppercase;
     color: #6b7280;
-    margin-right: 4px;
+    margin-right: 2px;
+    white-space: nowrap;
   }
   html.dark .sr-event-tabs-label {
     color: #9ca3af;
@@ -30,7 +40,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 11px;
+    padding: 6px 12px;
     border-radius: 9999px;
     border: 1px solid #d1d5db;
     background: #f9fafb;
@@ -38,6 +48,7 @@
     font-size: 12px;
     font-weight: 600;
     text-decoration: none;
+    white-space: nowrap;
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   }
   .sr-event-tab:hover {
@@ -76,6 +87,223 @@
     background: rgba(255, 255, 255, 0.22);
     color: #ffffff;
   }
+
+  /* Compact Searchable Dropdown Selector (scales cleanly from 2 to 200+ seminars) */
+  .sr-picker {
+    position: relative;
+    flex: 1 1 240px;
+    max-width: 440px;
+    min-width: 200px;
+  }
+  .sr-picker-trigger {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid #d1d5db;
+    background: #f9fafb;
+    color: #111827;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .sr-picker-trigger:hover {
+    border-color: #9ca3af;
+    background: #ffffff;
+  }
+  .sr-picker-trigger.has-selection {
+    border-color: #2f3185;
+    background: #eef2ff;
+    color: #1e1b4b;
+  }
+  html.dark .sr-picker-trigger {
+    background: #1f2937;
+    border-color: #374151;
+    color: #f3f4f6;
+  }
+  html.dark .sr-picker-trigger:hover {
+    border-color: #4b5563;
+    background: #263042;
+  }
+  html.dark .sr-picker-trigger.has-selection {
+    border-color: #6366f1;
+    background: #312e81;
+    color: #e0e7ff;
+  }
+  .sr-picker-trigger-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+  .sr-picker-caret {
+    flex-shrink: 0;
+    color: #6b7280;
+    transition: transform 0.15s ease;
+  }
+  .sr-picker.is-open .sr-picker-caret {
+    transform: rotate(180deg);
+  }
+  .sr-picker-menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    width: max(100%, 340px);
+    max-width: min(92vw, 480px);
+    background: #ffffff;
+    border: 1px solid #d1d5db;
+    border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+    z-index: 60;
+    overflow: hidden;
+  }
+  .sr-picker.is-open .sr-picker-menu {
+    display: block;
+  }
+  html.dark .sr-picker-menu {
+    background: #1f2937;
+    border-color: #374151;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  }
+  .sr-picker-search-wrap {
+    padding: 8px;
+    border-bottom: 1px solid #e5e7eb;
+    background: #f9fafb;
+  }
+  html.dark .sr-picker-search-wrap {
+    background: #111827;
+    border-bottom-color: #374151;
+  }
+  .sr-picker-search {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid #d1d5db;
+    background: #ffffff;
+    color: #111827;
+    font-size: 12.5px;
+    outline: none;
+    box-sizing: border-box;
+  }
+  .sr-picker-search:focus {
+    border-color: #4f46e5;
+  }
+  html.dark .sr-picker-search {
+    background: #1f2937;
+    border-color: #374151;
+    color: #f9fafb;
+  }
+  .sr-picker-list {
+    max-height: 280px;
+    overflow-y: auto;
+    padding: 4px;
+  }
+  .sr-event-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    text-decoration: none;
+    color: #1f2937;
+    font-size: 12.5px;
+    transition: background-color 0.12s ease;
+  }
+  .sr-event-option:hover {
+    background: #f3f4f6;
+  }
+  .sr-event-option.is-active {
+    background: #eef2ff;
+    color: #2f3185;
+  }
+  html.dark .sr-event-option {
+    color: #e5e7eb;
+  }
+  html.dark .sr-event-option:hover {
+    background: #374151;
+  }
+  html.dark .sr-event-option.is-active {
+    background: #312e81;
+    color: #e0e7ff;
+  }
+  .sr-event-option-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .sr-event-option-title {
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .sr-event-option-date {
+    font-size: 11px;
+    color: #6b7280;
+  }
+  html.dark .sr-event-option-date {
+    color: #9ca3af;
+  }
+  .sr-event-option-badge {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    background: #e5e7eb;
+    color: #374151;
+    white-space: nowrap;
+  }
+  .sr-event-option.is-active .sr-event-option-badge {
+    background: #2f3185;
+    color: #ffffff;
+  }
+  html.dark .sr-event-option-badge {
+    background: #374151;
+    color: #d1d5db;
+  }
+  html.dark .sr-event-option.is-active .sr-event-option-badge {
+    background: #4f46e5;
+    color: #ffffff;
+  }
+  .sr-picker-empty {
+    display: none;
+    padding: 14px 10px;
+    text-align: center;
+    font-size: 12px;
+    color: #6b7280;
+  }
+  .sr-event-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #6b7280;
+    white-space: nowrap;
+  }
+  html.dark .sr-event-right {
+    color: #9ca3af;
+  }
+  .sr-event-reset {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #2f3185;
+    text-decoration: none;
+  }
+  .sr-event-reset:hover {
+    text-decoration: underline;
+  }
+  html.dark .sr-event-reset {
+    color: #a5b4fc;
+  }
+
   .sr-group-row td {
     background: #f1f5f9 !important;
     border-top: 2px solid #cbd5e1 !important;
@@ -141,22 +369,124 @@
 </style>
 
 <div class="sr-event-tabs-wrap" id="srEventTabsBar" role="navigation" aria-label="Kelompok Kegiatan Seminar">
-  <span class="sr-event-tabs-label">Kegiatan:</span>
-  <a href="{{ seminar_tabs_all_url }}" class="sr-event-tab {% if not active_seminar_filter_id %}is-active{% endif %}">
-    <span>Semua Kegiatan</span>
-    <span class="sr-event-tab-count">{{ seminar_tabs_total_count }}</span>
-  </a>
-  {% for tab in seminar_event_tabs %}
-    <a href="{{ tab.url }}" class="sr-event-tab {% if tab.is_active %}is-active{% endif %}" title="{{ tab.title }}{% if tab.date_label %} ({{ tab.date_label }}){% endif %} — {{ tab.attended_total }} hadir dari {{ tab.reg_total }} peserta">
-      <span>{{ tab.title|truncatechars:38 }}</span>
-      <span class="sr-event-tab-count">{{ tab.reg_total }}</span>
+  <div class="sr-event-left">
+    <span class="sr-event-tabs-label">Kegiatan:</span>
+    <a href="{{ seminar_tabs_all_url }}" class="sr-event-tab {% if not active_seminar_filter_id %}is-active{% endif %}">
+      <span>Semua Kegiatan</span>
+      <span class="sr-event-tab-count">{{ seminar_tabs_total_count }}</span>
     </a>
-  {% endfor %}
+
+    <div class="sr-picker" id="srEventPicker">
+      <button
+        type="button"
+        id="srEventPickerBtn"
+        class="sr-picker-trigger {% if active_seminar_filter_id %}has-selection{% endif %}"
+        aria-expanded="false"
+        aria-haspopup="listbox"
+      >
+        <span class="sr-picker-trigger-label" id="srEventPickerLabel">
+          {% if active_seminar_filter_id %}
+            {% for tab in seminar_event_tabs %}{% if tab.is_active %}{{ tab.title }} ({{ tab.reg_total }}){% endif %}{% endfor %}
+          {% else %}
+            Pilih / Cari Kegiatan ({{ seminar_event_tabs|length }} kegiatan)...
+          {% endif %}
+        </span>
+        <svg class="sr-picker-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
+
+      <div class="sr-picker-menu" id="srEventPickerMenu" role="listbox">
+        <div class="sr-picker-search-wrap">
+          <input
+            type="search"
+            id="srEventPickerSearch"
+            class="sr-picker-search"
+            placeholder="Ketik judul atau tanggal kegiatan..."
+            autocomplete="off"
+          >
+        </div>
+        <div class="sr-picker-list" id="srEventPickerList">
+          {% for tab in seminar_event_tabs %}
+            <a
+              href="{{ tab.url }}"
+              class="sr-event-option {% if tab.is_active %}is-active{% endif %}"
+              data-sem-id="{{ tab.id }}"
+              data-search="{{ tab.title|lower }} {{ tab.date_label|lower }}"
+              role="option"
+              aria-selected="{% if tab.is_active %}true{% else %}false{% endif %}"
+            >
+              <div class="sr-event-option-main">
+                <span class="sr-event-option-title">{{ tab.title }}</span>
+                {% if tab.date_label %}
+                <span class="sr-event-option-date">{{ tab.date_label }} &bull; {{ tab.attended_total }} hadir</span>
+                {% endif %}
+              </div>
+              <span class="sr-event-option-badge">{{ tab.reg_total }} peserta</span>
+            </a>
+          {% endfor %}
+          <div class="sr-picker-empty" id="srEventPickerEmpty">Tidak ada kegiatan yang cocok.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sr-event-right">
+    {% if active_seminar_filter_id %}
+      <a href="{{ seminar_tabs_all_url }}" class="sr-event-reset">&times; Tampilkan Semua</a>
+    {% else %}
+      <span>{{ seminar_event_tabs|length }} kegiatan aktif</span>
+    {% endif %}
+  </div>
 </div>
 
-{% if group_rows_by_seminar %}
 <script>
   document.addEventListener('DOMContentLoaded', function () {
+    const picker = document.getElementById('srEventPicker');
+    const triggerBtn = document.getElementById('srEventPickerBtn');
+    const searchInput = document.getElementById('srEventPickerSearch');
+    const emptyMsg = document.getElementById('srEventPickerEmpty');
+    const options = Array.from(document.querySelectorAll('#srEventPickerList .sr-event-option'));
+
+    if (picker && triggerBtn) {
+      const setOpen = (open) => {
+        picker.classList.toggle('is-open', open);
+        triggerBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open && searchInput) {
+          setTimeout(() => searchInput.focus(), 10);
+        }
+      };
+
+      triggerBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setOpen(!picker.classList.contains('is-open'));
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!picker.contains(e.target)) setOpen(false);
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') setOpen(false);
+      });
+
+      if (searchInput) {
+        searchInput.addEventListener('input', () => {
+          const q = searchInput.value.trim().toLowerCase();
+          let visibleCount = 0;
+          options.forEach((opt) => {
+            const matched = !q || (opt.dataset.search || '').includes(q);
+            opt.style.display = matched ? 'flex' : 'none';
+            if (matched) visibleCount += 1;
+          });
+          if (emptyMsg) {
+            emptyMsg.style.display = visibleCount === 0 ? 'block' : 'none';
+          }
+        });
+      }
+    }
+
+    {% if group_rows_by_seminar %}
     const tbody = document.querySelector('#result_list tbody');
     if (!tbody) return;
     const rows = Array.from(tbody.querySelectorAll('tr')).filter((tr) => !tr.classList.contains('sr-group-row'));
@@ -167,7 +497,7 @@
       const metaEl = row.querySelector('.sr-seminar-cell');
       if (!metaEl) return;
       const semId = metaEl.dataset.seminarId || '';
-      const tabMatch = document.querySelector(`.sr-event-tab[href*="seminar__id__exact=${semId}"]`);
+      const tabMatch = document.querySelector(`.sr-event-option[data-sem-id="${semId}"]`);
       const lastGroup = groups[groups.length - 1];
       if (!lastGroup || lastGroup.semId !== semId) {
         groups.push({
@@ -228,7 +558,7 @@
 
       tbody.insertBefore(groupRow, grp.firstRow);
     });
+    {% endif %}
   });
 </script>
-{% endif %}
 {% endif %}

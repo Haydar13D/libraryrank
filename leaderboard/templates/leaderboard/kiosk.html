@@ -89,7 +89,6 @@
 
     <!-- Slide Viewport -->
     <main class="kiosk-viewport">
-
       <!-- =========================================================
            SLIDE 1: TOP PEMUSTAKA (HALL OF FAME & PODIUM)
            ========================================================= -->
@@ -285,6 +284,11 @@
                 <span>Pendaftaran: {{ sem.registration_open|date:"d M" }} - {{ sem.registration_close|date:"d M Y"
                   }}</span>
               </div>
+              {% if sem.max_participants > 0 %}
+              <div class="meta-row">
+                <span>Kuota: {{ sem.registered_total }} / {{ sem.max_participants }} peserta</span>
+              </div>
+              {% endif %}
             </div>
           </div>
           {% empty %}

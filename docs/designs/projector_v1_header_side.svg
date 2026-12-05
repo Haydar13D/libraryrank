@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2040" height="1200" viewBox="0 0 2040 1200" fill="none">
+  <title>UMSLibrary Proyektor - Versi A: Side Header (Poster Uncropped Kanan Atas)</title>
+  <rect width="2040" height="1200" fill="#E5E7EB"/>
+  <text x="60" y="42" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#0F172A">Versi A: Side Header (Poster Samping Info Acara + Kode Utama Tengah, 1920 x 1080)</text>
+
+  <g id="Artboard_Proj_V_A" transform="translate(60, 64)">
+    <rect width="1920" height="1080" fill="#F7F7F4"/>
+
+    <!-- Header -->
+    <g id="Header" transform="translate(80, 36)">
+      <text x="0" y="34" font-family="Manrope, Inter, Arial, sans-serif" font-size="22" font-weight="800" fill="#2F3185">UMSLibrary</text>
+      <text x="148" y="34" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="600" fill="#334155">UPT Perpustakaan UMS</text>
+      <line x1="0" y1="64" x2="1760" y2="64" stroke="#E5E7EB" stroke-width="1.5"/>
+
+      <rect x="1390" y="6" width="176" height="42" rx="6" fill="#FFFFFF" stroke="#CBD0D8"/>
+      <text x="1478" y="32" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#0F172A">Kembali ke Seminar</text>
+      <rect x="1580" y="6" width="180" height="42" rx="6" fill="#2F3185"/>
+      <text x="1670" y="32" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF">Nonaktifkan Kode</text>
+    </g>
+
+    <!-- Main 2-Column Stage -->
+    <g transform="translate(80, 128)">
+      <!-- Left Editorial Panel -->
+      <rect width="1140" height="900" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+
+      <!-- Hero Row: Info Left + Uncropped Poster Right -->
+      <g transform="translate(44, 40)">
+        <text x="0" y="20" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="600" fill="#334155">Pelatihan / Training · Daring (Zoom) · E-Sertifikat PDF</text>
+        <text x="0" y="70" font-family="Manrope, Inter, Arial, sans-serif" font-size="38" font-weight="800" fill="#0F172A">Strategi Penelusuran E-Journal</text>
+        <text x="0" y="116" font-family="Manrope, Inter, Arial, sans-serif" font-size="38" font-weight="800" fill="#0F172A">Internasional (Scopus, IEEE)</text>
+        <text x="0" y="158" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="500" fill="#334155">Tim Pustakawan Referensi · 20 Des 2026, 09:00 WIB</text>
+        <text x="0" y="196" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="400" fill="#4B5563">Sesi pendampingan teknik pencarian literatur ilmiah terindeks global</text>
+        <text x="0" y="220" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="400" fill="#4B5563">serta manajemen referensi otomatis bagi mahasiswa tingkat akhir.</text>
+
+        <!-- Poster Slot (Preserves Aspect Ratio Uncropped) -->
+        <g id="Poster_Slot" transform="translate(710, 0)">
+          <rect width="340" height="236" rx="6" fill="#F3F4F6" stroke="#CBD0D8" stroke-width="1.5"/>
+          <rect x="20" y="20" width="300" height="196" rx="4" fill="#FEF3C7" stroke="#D97706" stroke-width="1"/>
+          <text x="170" y="112" text-anchor="middle" font-family="Manrope, Inter, Arial, sans-serif" font-size="22" font-weight="800" fill="#92400E">POSTER ACARA</text>
+          <text x="170" y="142" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#B45309">Rasio Asli Utuh (Tanpa Crop)</text>
+        </g>
+      </g>
+
+      <!-- Claim Code Surface -->
+      <g id="Claim_Code_Surface" transform="translate(44, 326)">
+        <rect width="1052" height="430" rx="8" fill="#F3F4F6" stroke="#CBD0D8" stroke-width="1.5"/>
+        <text x="526" y="116" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="700" fill="#059669">Klaim Kehadiran Dibuka (+15 XP)</text>
+        <text x="526" y="264" text-anchor="middle" font-family="JetBrains Mono, Consolas, monospace" font-size="112" font-weight="800" letter-spacing="18" fill="#2F3185">SCOPUS-26</text>
+        <text x="526" y="346" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="500" fill="#334155">Ketik kode di atas setelah memindai QR di panel kanan</text>
+      </g>
+
+      <!-- Bottom Inline Stats -->
+      <g transform="translate(44, 796)">
+        <line x1="0" y1="0" x2="1052" y2="0" stroke="#E5E7EB" stroke-width="1.5"/>
+        <text x="0" y="54" font-family="Inter, Arial, sans-serif" font-size="30" font-weight="800" fill="#059669">84</text>
+        <text x="48" y="54" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="600" fill="#334155">/ 120 Peserta Hadir</text>
+        <text x="260" y="54" font-family="Inter, Arial, sans-serif" font-size="30" font-weight="800" fill="#0F172A">116</text>
+        <text x="326" y="54" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="600" fill="#334155">Terdaftar</text>
+
+        <rect x="752" y="38" width="300" height="10" rx="4" fill="#EAECEF"/>
+        <rect x="752" y="38" width="210" height="10" rx="4" fill="#059669"/>
+      </g>
+    </g>
+
+    <!-- Right UMS Navy QR Panel -->
+    <g transform="translate(1256, 128)">
+      <rect width="584" height="900" rx="8" fill="#2F3185"/>
+      <text x="292" y="130" text-anchor="middle" font-family="Manrope, Inter, Arial, sans-serif" font-size="28" font-weight="800" fill="#FFFFFF">Pindai QR untuk Klaim</text>
+      <rect x="112" y="184" width="360" height="360" rx="6" fill="#FFFFFF"/>
+      <g transform="translate(148, 220)">
+        <rect x="0" y="0" width="84" height="84" rx="4" fill="#0F172A"/>
+        <rect x="14" y="14" width="56" height="56" rx="2" fill="#FFFFFF"/>
+        <rect x="28" y="28" width="28" height="28" fill="#0F172A"/>
+        <rect x="204" y="0" width="84" height="84" rx="4" fill="#0F172A"/>
+        <rect x="218" y="14" width="56" height="56" rx="2" fill="#FFFFFF"/>
+        <rect x="232" y="28" width="28" height="28" fill="#0F172A"/>
+        <rect x="0" y="204" width="84" height="84" rx="4" fill="#0F172A"/>
+        <rect x="14" y="218" width="56" height="56" rx="2" fill="#FFFFFF"/>
+        <rect x="28" y="232" width="28" height="28" fill="#0F172A"/>
+        <rect x="112" y="112" width="64" height="64" fill="#2F3185"/>
+        <rect x="108" y="20" width="70" height="24" fill="#0F172A"/>
+        <rect x="200" y="112" width="76" height="34" fill="#0F172A"/>
+        <rect x="108" y="210" width="76" height="44" fill="#0F172A"/>
+        <rect x="208" y="208" width="64" height="64" fill="#0F172A"/>
+      </g>
+      <rect x="64" y="592" width="456" height="48" rx="4" fill="#1C1E57"/>
+      <text x="292" y="622" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="16" fill="#E0E7FF">libraryrank.ums.ac.id/seminar/?klaim=3</text>
+      <text x="292" y="698" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="17" fill="#E0E7FF">Pindai kode QR dengan kamera ponsel, lalu</text>
+      <text x="292" y="726" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="17" fill="#E0E7FF">masukkan NIM dan kode di panel sebelah kiri.</text>
+    </g>
+  </g>
+</svg>

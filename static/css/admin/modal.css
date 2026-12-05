@@ -282,3 +282,211 @@ html.dark .adm-confirm-icon--warning { background: #2C200B; color: #FCD34D; }
     min-height: 42px;
   }
 }
+
+/* Admin Live Batch Progress Modal */
+.adm-modal-box--progress {
+  max-width: 480px;
+}
+
+.adm-progress-body {
+  padding: 20px 22px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.adm-progress-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.adm-progress-pct {
+  font-size: 24px;
+  font-weight: 800;
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.adm-progress-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: #4b5563;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 9999px;
+  background-color: #e5e7eb;
+  overflow: hidden;
+}
+
+.adm-progress-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #4f46e5, #6366f1);
+  transition: width 0.25s ease, background 0.25s ease;
+}
+
+.adm-progress-bar--done {
+  background: linear-gradient(90deg, #059669, #10b981);
+}
+
+.adm-progress-bar--cancelled {
+  background: linear-gradient(90deg, #d97706, #f59e0b);
+}
+
+.adm-progress-bar--error {
+  background: linear-gradient(90deg, #dc2626, #ef4444);
+}
+
+.adm-progress-current {
+  font-size: 12.5px;
+  color: #4b5563;
+  line-height: 1.45;
+  min-height: 18px;
+}
+
+.adm-progress-current code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1f2937;
+  background: #f3f4f6;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+
+.adm-progress-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.adm-progress-stat {
+  border-radius: 10px;
+  padding: 9px 10px;
+  border: 1px solid #e5e7eb;
+  background: #f9fafb;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.adm-progress-stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+}
+
+.adm-progress-stat-val {
+  font-size: 16px;
+  font-weight: 800;
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-progress-stat--ok {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+}
+.adm-progress-stat--ok .adm-progress-stat-label,
+.adm-progress-stat--ok .adm-progress-stat-val {
+  color: #065f46;
+}
+
+.adm-progress-stat--skip {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+.adm-progress-stat--skip .adm-progress-stat-label,
+.adm-progress-stat--skip .adm-progress-stat-val {
+  color: #92400e;
+}
+
+.adm-progress-stat--fail {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+.adm-progress-stat--fail .adm-progress-stat-label,
+.adm-progress-stat--fail .adm-progress-stat-val {
+  color: #991b1b;
+}
+
+.adm-progress-details {
+  max-height: 130px;
+  overflow-y: auto;
+  border-radius: 10px;
+  border: 1px solid #e5e7eb;
+  background: #f9fafb;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #374151;
+  line-height: 1.5;
+}
+
+.adm-progress-details-row + .adm-progress-details-row {
+  margin-top: 6px;
+}
+
+html.dark .adm-progress-pct,
+html.dark .adm-progress-stat-val {
+  color: #f9fafb;
+}
+
+html.dark .adm-progress-count,
+html.dark .adm-progress-current {
+  color: #9ca3af;
+}
+
+html.dark .adm-progress-track {
+  background-color: #374151;
+}
+
+html.dark .adm-progress-current code {
+  background: #374151;
+  color: #f3f4f6;
+}
+
+html.dark .adm-progress-stat {
+  background: #1f2937;
+  border-color: #374151;
+}
+
+html.dark .adm-progress-stat--ok {
+  background: #064e3b;
+  border-color: #047857;
+}
+html.dark .adm-progress-stat--ok .adm-progress-stat-label,
+html.dark .adm-progress-stat--ok .adm-progress-stat-val {
+  color: #a7f3d0;
+}
+
+html.dark .adm-progress-stat--skip {
+  background: #451a03;
+  border-color: #b45309;
+}
+html.dark .adm-progress-stat--skip .adm-progress-stat-label,
+html.dark .adm-progress-stat--skip .adm-progress-stat-val {
+  color: #fde68a;
+}
+
+html.dark .adm-progress-stat--fail {
+  background: #450a0a;
+  border-color: #b91c1c;
+}
+html.dark .adm-progress-stat--fail .adm-progress-stat-label,
+html.dark .adm-progress-stat--fail .adm-progress-stat-val {
+  color: #fecaca;
+}
+
+html.dark .adm-progress-details {
+  background: #111827;
+  border-color: #374151;
+  color: #d1d5db;
+}

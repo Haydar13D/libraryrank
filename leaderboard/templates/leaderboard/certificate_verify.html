@@ -1,0 +1,182 @@
+{% extends "leaderboard/base.html" %}
+{% load static ui_tags %}
+
+{% block extra_css %}
+<style>
+  .cert-verify-shell {
+    max-width: 720px;
+    margin: 36px auto 56px;
+    padding: 0 20px;
+  }
+  .cert-verify-card {
+    background: var(--surface, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 16px;
+    padding: 28px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  }
+  .cert-verify-title {
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: var(--text, #0f172a);
+    margin: 0 0 8px;
+  }
+  .cert-verify-sub {
+    font-size: 0.92rem;
+    color: var(--muted, #64748b);
+    margin: 0 0 20px;
+    line-height: 1.5;
+  }
+  .cert-verify-form {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .cert-verify-input {
+    flex: 1 1 260px;
+    padding: 11px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border, #cbd5e1);
+    background: var(--surface2, #f8fafc);
+    color: var(--text, #0f172a);
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+  .cert-verify-btn {
+    padding: 11px 20px;
+    border-radius: 10px;
+    border: none;
+    background: #2f3185;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.92rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .cert-verify-btn:hover {
+    background: #24266d;
+  }
+  .cert-verify-result {
+    margin-top: 22px;
+    border-radius: 12px;
+    padding: 20px;
+    border: 1px solid var(--border, #e2e8f0);
+  }
+  .cert-verify-result--valid {
+    background: rgba(16, 185, 129, 0.08);
+    border-color: rgba(16, 185, 129, 0.4);
+  }
+  .cert-verify-result--invalid {
+    background: rgba(239, 68, 68, 0.08);
+    border-color: rgba(239, 68, 68, 0.35);
+  }
+  .cert-verify-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 800;
+    font-size: 1rem;
+    margin-bottom: 14px;
+  }
+  .cert-verify-status--valid { color: #059669; }
+  .cert-verify-status--invalid { color: #dc2626; }
+  .cert-verify-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 18px;
+  }
+  .cert-verify-kv-label {
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted, #64748b);
+  }
+  .cert-verify-kv-val {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: var(--text, #0f172a);
+    margin-top: 2px;
+    word-break: break-word;
+  }
+  @media (max-width: 600px) {
+    .cert-verify-grid { grid-template-columns: 1fr; }
+    .cert-verify-card { padding: 20px; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="cert-verify-shell">
+  <div class="cert-verify-card">
+    <h1 class="cert-verify-title">Verifikasi Keaslian E-Sertifikat</h1>
+    <p class="cert-verify-sub">
+      Masukkan Nomor Sertifikat yang tertera pada dokumen PDF e-sertifikat Perpustakaan UMS untuk memastikan keabsahan data peserta dan kegiatan.
+    </p>
+
+    <form method="get" action="/sertifikat/cek/" class="cert-verify-form">
+      <input
+        type="text"
+        name="nomor"
+        value="{{ query }}"
+        class="cert-verify-input"
+        placeholder="Contoh: UMS/LIB-SEM/2026/001"
+        required
+      >
+      <button type="submit" class="cert-verify-btn">
+        {% ui_icon 'search' 16 '2.2' %}
+        Verifikasi
+      </button>
+    </form>
+
+    {% if checked %}
+      {% if registration %}
+      <div class="cert-verify-result cert-verify-result--valid">
+        <div class="cert-verify-status cert-verify-status--valid">
+          {% ui_icon 'check' 18 '2.5' %}
+          Sertifikat Terverifikasi Valid
+        </div>
+        <div class="cert-verify-grid">
+          <div>
+            <div class="cert-verify-kv-label">Nomor Sertifikat</div>
+            <div class="cert-verify-kv-val">{{ registration.certificate_number }}</div>
+          </div>
+          <div>
+            <div class="cert-verify-kv-label">NIM / ID Anggota</div>
+            <div class="cert-verify-kv-val">{{ registration.member_id }}</div>
+          </div>
+          <div>
+            <div class="cert-verify-kv-label">Nama Peserta</div>
+            <div class="cert-verify-kv-val">{{ recipient_name }}</div>
+          </div>
+          <div>
+            <div class="cert-verify-kv-label">Kegiatan</div>
+            <div class="cert-verify-kv-val">{{ registration.seminar.title }}</div>
+          </div>
+          <div>
+            <div class="cert-verify-kv-label">Narasumber</div>
+            <div class="cert-verify-kv-val">{{ registration.seminar.speaker }}</div>
+          </div>
+          <div>
+            <div class="cert-verify-kv-label">Tanggal Acara</div>
+            <div class="cert-verify-kv-val">{{ registration.seminar.date|date:"d F Y" }}</div>
+          </div>
+        </div>
+      </div>
+      {% else %}
+      <div class="cert-verify-result cert-verify-result--invalid">
+        <div class="cert-verify-status cert-verify-status--invalid">
+          {% ui_icon 'close' 18 '2.5' %}
+          Nomor Sertifikat Tidak Ditemukan
+        </div>
+        <p style="margin:0; font-size:0.88rem; color:var(--muted, #64748b);">
+          Nomor sertifikat <strong>{{ query }}</strong> belum tercatat sebagai peserta hadir pada sistem Perpustakaan UMS. Pastikan penulisan huruf, angka, dan tanda garis miring sesuai dengan dokumen PDF.
+        </p>
+      </div>
+      {% endif %}
+    {% endif %}
+  </div>
+</main>
+{% endblock %}

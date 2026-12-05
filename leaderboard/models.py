@@ -469,6 +469,10 @@ class Seminar(models.Model):
     registration_close = models.DateTimeField(help_text="Tanggal Ditutup Pendaftaran")
     points_register = models.IntegerField(default=2, help_text="Poin untuk mendaftar")
     points_attend = models.IntegerField(default=15, help_text="Poin untuk kehadiran")
+    max_participants = models.PositiveIntegerField(
+        default=0,
+        help_text="Kuota maksimal peserta (0 = tanpa batas)"
+    )
     claim_code = models.CharField(
         max_length=50,
         unique=True,
@@ -506,6 +510,13 @@ class Seminar(models.Model):
         help_text="Posisi horizontal X Nomor Sertifikat (0-100%, 50% = tengah)"
     )
     cert_number_pos_y = models.IntegerField(default=320, help_text="Posisi vertikal Y untuk Nomor Sertifikat (dalam pixel)")
+    cert_show_qr = models.BooleanField(default=False, help_text="Tempel QR verifikasi keaslian pada e-sertifikat")
+    cert_qr_pos_x = models.IntegerField(
+        default=85,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Posisi horizontal X QR Verifikasi (0-100%)"
+    )
+    cert_qr_pos_y = models.IntegerField(default=780, help_text="Posisi vertikal Y QR Verifikasi (dalam pixel)")
     cert_font_family = models.CharField(
         max_length=50,
         default="arialbd.ttf",
@@ -617,6 +628,11 @@ class SeminarUpload(models.Model):
     )
     csv_file = models.FileField(upload_to='seminars/', help_text="Upload file CSV berisi satu kolom NIM/Cardnumber", blank=True, null=True)
     manual_input = models.TextField(blank=True, help_text="Atau input NIM/Cardnumber mahasiswa di sini (satu NIM per baris)")
+    send_certificates_after = models.BooleanField(
+        default=False,
+        verbose_name='Langsung Kirim E-Sertifikat',
+        help_text="Jika Mode Input = Presensi Hadir dan seminar memiliki template sertifikat, langsung kirim email e-sertifikat ke peserta yang diproses."
+    )
     processed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -654,121 +670,154 @@ class SeminarUpload(models.Model):
             self.title = self.seminar.title
 
         super().save(*args, **kwargs)
-        
-        if self.csv_file or self.manual_input:
+
+        if not getattr(self, '_skip_processing', False) and (self.csv_file or self.manual_input):
             try:
-                points = self.points if self.points is not None else (2 if self.target_status == 'registered' else 15)
-                event_title = self.seminar.title if self.seminar else (self.title or "Seminar")
+                self.process_upload()
+            except Exception as e:
+                print(f"Error processing Seminar Input: {e}")
 
-                cardnumbers = []
+    def extract_unique_cardnumbers(self):
+        """Parse unique uppercase NIMs from uploaded CSV file and/or manual textbox."""
+        cardnumbers = []
+        if self.csv_file:
+            try:
+                self.csv_file.open('r')
+                file_content = self.csv_file.read()
+                if isinstance(file_content, bytes):
+                    file_content = file_content.decode('utf-8-sig')
+                csv_reader = csv.reader(io.StringIO(file_content))
+                for row in csv_reader:
+                    if row and row[0].strip():
+                        cardnumber = row[0].strip()
+                        if cardnumber.lower() not in ['nim', 'cardnumber', 'id', 'npm', 'username', 'no']:
+                            cardnumbers.append(cardnumber.upper())
+            finally:
+                self.csv_file.close()
 
-                # 1. Process CSV file if uploaded
-                if self.csv_file:
-                    try:
-                        self.csv_file.open('r')
-                        file_content = self.csv_file.read()
+        if self.manual_input:
+            for line in self.manual_input.splitlines():
+                for part in line.replace(',', ' ').split():
+                    cnum = part.strip()
+                    if cnum and cnum.lower() not in ['nim', 'cardnumber', 'id', 'npm', 'username', 'no']:
+                        cardnumbers.append(cnum.upper())
 
-                        if isinstance(file_content, bytes):
-                            file_content = file_content.decode('utf-8-sig')
+        return list(dict.fromkeys(cardnumbers))
 
-                        csv_reader = csv.reader(io.StringIO(file_content))
-                        for row in csv_reader:
-                            if row and row[0].strip():
-                                cardnumber = row[0].strip()
-                                if cardnumber.lower() not in ['nim', 'cardnumber', 'id', 'npm', 'username', 'no']:
-                                    cardnumbers.append(cardnumber.upper())
-                    finally:
-                        self.csv_file.close()
+    def process_upload(self, progress_callback=None, should_cancel=None):
+        """Process uploaded NIMs, award points, and generate certificates with optional progress reporting."""
+        if not (self.csv_file or self.manual_input):
+            return {
+                'total': 0,
+                'succeeded': 0,
+                'skipped': 0,
+                'skipped_items': [],
+                'failed': [],
+                'cancelled': False,
+                'email_sent': 0,
+                'email_skipped': [],
+                'email_failed': [],
+            }
 
-                # 2. Process manual textbox input if provided
-                if self.manual_input:
-                    for line in self.manual_input.splitlines():
-                        for part in line.replace(',', ' ').split():
-                            cnum = part.strip()
-                            if cnum and cnum.lower() not in ['nim', 'cardnumber', 'id', 'npm', 'username', 'no']:
-                                cardnumbers.append(cnum.upper())
+        succeeded = 0
+        skipped = 0
+        skipped_items = []
+        failed_items = []
+        cancelled = False
 
-                unique_cardnumbers = list(dict.fromkeys(cardnumbers))
+        try:
+            points = self.points if self.points is not None else (2 if self.target_status == 'registered' else 15)
+            event_title = self.seminar.title if self.seminar else (self.title or "Seminar")
+            unique_cardnumbers = self.extract_unique_cardnumbers()
+            total = len(unique_cardnumbers)
 
-                if unique_cardnumbers and (self.seminar or not self.processed):
-                    from .cert_utils import generate_certificate_pdf, resolve_koha_borrowers_bulk
+            if progress_callback:
+                progress_callback(
+                    processed=0,
+                    total=total,
+                    current_nim='',
+                    succeeded=0,
+                    skipped=0,
+                    failed_items=[],
+                    skipped_items=[],
+                )
 
-                    koha_map = resolve_koha_borrowers_bulk(unique_cardnumbers)
-                    local_members = {
-                        m.member_id.strip().upper(): m
-                        for m in Member.objects.filter(member_id__in=unique_cardnumbers)
-                    }
+            if unique_cardnumbers and (self.seminar or not self.processed):
+                from .cert_utils import generate_certificate_pdf, resolve_koha_borrowers_bulk
 
-                    transactions = []
-                    now = timezone.now()
-                    for cardnumber in unique_cardnumbers:
-                        member = local_members.get(cardnumber)
-                        koha_name, koha_email = koha_map.get(cardnumber, (None, None))
-                        member_name = koha_name or (member.name if member else cardnumber)
-                        member_email = koha_email or (member.email.strip() if member and member.email else '')
+                koha_map = resolve_koha_borrowers_bulk(unique_cardnumbers)
+                local_members = {
+                    m.member_id.strip().upper(): m
+                    for m in Member.objects.filter(member_id__in=unique_cardnumbers)
+                }
 
-                        if self.target_status == 'registered':
-                            if self.seminar:
-                                reg, created = SeminarRegistration.objects.get_or_create(
-                                    seminar=self.seminar,
-                                    member_id=cardnumber,
-                                    defaults={
-                                        'status': 'registered',
-                                        'email': member_email,
-                                    }
-                                )
-                                if not created and member_email and not reg.email and not reg.email_manual:
-                                    reg.email = member_email
-                                    reg.save(update_fields=['email'])
-                                if created and points > 0:
+                transactions = []
+                now = timezone.now()
+                for idx, cardnumber in enumerate(unique_cardnumbers, 1):
+                    if should_cancel and should_cancel():
+                        cancelled = True
+                        break
+
+                    member = local_members.get(cardnumber)
+                    koha_name, koha_email = koha_map.get(cardnumber, (None, None))
+                    member_name = koha_name or (member.name if member else cardnumber)
+                    member_email = koha_email or (member.email.strip() if member and member.email else '')
+
+                    if self.target_status == 'registered':
+                        if self.seminar:
+                            reg, created = SeminarRegistration.objects.get_or_create(
+                                seminar=self.seminar,
+                                member_id=cardnumber,
+                                defaults={
+                                    'status': 'registered',
+                                    'email': member_email,
+                                }
+                            )
+                            if not created and member_email and not reg.email and not reg.email_manual:
+                                reg.email = member_email
+                                reg.save(update_fields=['email'])
+                            if created:
+                                succeeded += 1
+                                if points > 0:
                                     transactions.append(PointTransaction(
                                         cardnumber=cardnumber,
                                         amount=points,
                                         transaction_type='seminar',
                                         description=f"Pendaftaran Seminar (Admin): {event_title}"
                                     ))
-                            elif not self.processed and points > 0:
-                                transactions.append(PointTransaction(
-                                    cardnumber=cardnumber,
-                                    amount=points,
-                                    transaction_type='seminar',
-                                    description=f"Pendaftaran Seminar (Admin): {event_title}"
-                                ))
-                        else:
-                            if self.seminar:
-                                existing = SeminarRegistration.objects.filter(
-                                    seminar=self.seminar,
-                                    member_id=cardnumber,
-                                ).first()
-                                needs_attend_points = existing is None or existing.status != 'attended'
+                            else:
+                                skipped += 1
+                                skipped_items.append(cardnumber)
+                        elif not self.processed and points > 0:
+                            succeeded += 1
+                            transactions.append(PointTransaction(
+                                cardnumber=cardnumber,
+                                amount=points,
+                                transaction_type='seminar',
+                                description=f"Pendaftaran Seminar (Admin): {event_title}"
+                            ))
+                    else:
+                        if self.seminar:
+                            existing = SeminarRegistration.objects.filter(
+                                seminar=self.seminar,
+                                member_id=cardnumber,
+                            ).first()
+                            needs_attend_points = existing is None or existing.status != 'attended'
 
-                                defaults = {
-                                    'status': 'attended',
-                                    'attended_at': existing.attended_at if (existing and existing.attended_at) else now,
-                                }
-                                if member_email and not (existing and existing.email_manual and existing.email):
-                                    defaults['email'] = member_email
+                            defaults = {
+                                'status': 'attended',
+                                'attended_at': existing.attended_at if (existing and existing.attended_at) else now,
+                            }
+                            if member_email and not (existing and existing.email_manual and existing.email):
+                                defaults['email'] = member_email
 
-                                reg, _ = SeminarRegistration.objects.update_or_create(
-                                    seminar=self.seminar,
-                                    member_id=cardnumber,
-                                    defaults=defaults,
-                                )
+                            reg, _ = SeminarRegistration.objects.update_or_create(
+                                seminar=self.seminar,
+                                member_id=cardnumber,
+                                defaults=defaults,
+                            )
 
-                                if needs_attend_points and points > 0:
-                                    transactions.append(PointTransaction(
-                                        cardnumber=cardnumber,
-                                        amount=points,
-                                        transaction_type='seminar',
-                                        description=f"Peserta Seminar: {event_title}"
-                                    ))
-
-                                if self.seminar.cert_template and not reg.certificate_pdf:
-                                    try:
-                                        generate_certificate_pdf(reg, member_name=member_name)
-                                    except Exception as cert_err:
-                                        print(f"Error auto-generating certificate for {cardnumber}: {cert_err}")
-                            elif not self.processed and points > 0:
+                            if needs_attend_points and points > 0:
                                 transactions.append(PointTransaction(
                                     cardnumber=cardnumber,
                                     amount=points,
@@ -776,16 +825,101 @@ class SeminarUpload(models.Model):
                                     description=f"Peserta Seminar: {event_title}"
                                 ))
 
-                    if transactions:
-                        PointTransaction.objects.bulk_create(transactions)
+                            if self.seminar.cert_template and not reg.certificate_pdf:
+                                try:
+                                    generate_certificate_pdf(reg, member_name=member_name)
+                                    succeeded += 1
+                                except Exception as cert_err:
+                                    failed_items.append(cardnumber)
+                                    print(f"Error auto-generating certificate for {cardnumber}: {cert_err}")
+                            elif needs_attend_points:
+                                succeeded += 1
+                            else:
+                                skipped += 1
+                                skipped_items.append(cardnumber)
+                        elif not self.processed and points > 0:
+                            succeeded += 1
+                            transactions.append(PointTransaction(
+                                cardnumber=cardnumber,
+                                amount=points,
+                                transaction_type='seminar',
+                                description=f"Peserta Seminar: {event_title}"
+                            ))
 
+                    if progress_callback:
+                        progress_callback(
+                            processed=idx,
+                            total=total,
+                            current_nim=cardnumber,
+                            succeeded=succeeded,
+                            skipped=skipped,
+                            failed_items=failed_items,
+                            skipped_items=skipped_items,
+                        )
+
+                if transactions:
+                    PointTransaction.objects.bulk_create(transactions)
+
+            email_sent = 0
+            email_skipped = []
+            email_failed = []
+            if (
+                not cancelled
+                and self.send_certificates_after
+                and self.target_status == 'attended'
+                and self.seminar
+                and self.seminar.cert_template
+                and unique_cardnumbers
+            ):
+                from .cert_utils import send_seminar_certificates_batch
+
+                def _email_progress(processed, total, current_nim, sent, skipped_no_email, failed):
+                    if not progress_callback:
+                        return
+                    progress_callback(
+                        processed=processed,
+                        total=total,
+                        current_nim=current_nim,
+                        succeeded=sent,
+                        skipped=len(skipped_no_email),
+                        failed_items=failed,
+                        skipped_items=skipped_no_email,
+                        message=f"Mengirim e-sertifikat ({processed}/{total}): {current_nim or '...'}",
+                    )
+
+                email_res = send_seminar_certificates_batch(
+                    self.seminar,
+                    registrations_queryset=self.seminar.registrations.filter(member_id__in=unique_cardnumbers),
+                    only_unsent=True,
+                    progress_callback=_email_progress,
+                    should_cancel=should_cancel,
+                )
+                email_sent = email_res.get('sent', 0)
+                email_skipped = email_res.get('skipped_no_email', [])
+                email_failed = email_res.get('failed', [])
+                if email_res.get('cancelled'):
+                    cancelled = True
+
+            if not cancelled:
                 self.processed = True
                 super().save(update_fields=['processed', 'points', 'title'])
 
-                from django.core.cache import cache
-                cache.clear()
-            except Exception as e:
-                print(f"Error processing Seminar Input: {e}")
+            from django.core.cache import cache
+            cache.clear()
+            return {
+                'total': total,
+                'succeeded': succeeded,
+                'skipped': skipped,
+                'skipped_items': skipped_items,
+                'failed': failed_items,
+                'cancelled': cancelled,
+                'email_sent': email_sent,
+                'email_skipped': email_skipped,
+                'email_failed': email_failed,
+            }
+        except Exception as e:
+            print(f"Error processing Seminar Input: {e}")
+            raise
 
 
 # ==========================================

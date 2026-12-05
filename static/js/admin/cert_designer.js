@@ -47,6 +47,9 @@
     const inputShowNim = document.querySelector('input[name="cert_show_nim"]') || document.getElementById('id_cert_show_nim');
     const inputShowNumber = document.querySelector('input[name="cert_show_number"]') || document.getElementById('id_cert_show_number');
     const inputNumberTemplate = document.querySelector('input[name="cert_number_template"]') || document.getElementById('id_cert_number_template');
+    const inputShowQr = document.querySelector('input[name="cert_show_qr"]') || document.getElementById('id_cert_show_qr');
+    const inputQrX = document.querySelector('input[name="cert_qr_pos_x"]') || document.getElementById('id_cert_qr_pos_x');
+    const inputQrY = document.querySelector('input[name="cert_qr_pos_y"]') || document.getElementById('id_cert_qr_pos_y');
 
     const sliderNameX = document.getElementById('modal-slider-name-x');
     const sliderNameY = document.getElementById('modal-slider-name-y');
@@ -64,14 +67,21 @@
     const modalChkShowNumber = document.getElementById('modal-chk-show-number');
     const modalNumberWrap = document.getElementById('modal-number-controls-wrap');
     const modalInputNumberTpl = document.getElementById('modal-input-cert-number-tpl');
+    const modalChkShowQr = document.getElementById('modal-chk-show-qr');
+    const modalQrWrap = document.getElementById('modal-qr-controls-wrap');
+    const sliderQrX = document.getElementById('modal-slider-qr-x');
+    const sliderQrY = document.getElementById('modal-slider-qr-y');
+    const btnPreviewRealPdf = document.getElementById('btn-preview-real-pdf');
 
     const inlineElNumber = document.getElementById('cert-inline-el-number');
     const inlineElName = document.getElementById('cert-inline-el-name');
     const inlineElNim = document.getElementById('cert-inline-el-nim');
+    const inlineElQr = document.getElementById('cert-inline-el-qr');
 
     const modalElNumber = document.getElementById('cert-modal-el-number');
     const modalElName = document.getElementById('cert-modal-el-name');
     const modalElNim = document.getElementById('cert-modal-el-nim');
+    const modalElQr = document.getElementById('cert-modal-el-qr');
 
     let naturalWidth = 1920;
     let naturalHeight = 1080;
@@ -114,7 +124,7 @@
       return hasLoadedImage(modalImg) ? modalImg : (modalBlankSheet || modalImg);
     }
 
-    function applyCanvasLayer(surfaceEl, elName, elNim, elNumber, state, minFontPx) {
+    function applyCanvasLayer(surfaceEl, elName, elNim, elNumber, elQr, state, minFontPx) {
       if (!surfaceEl || !surfaceEl.clientHeight) return;
       const scale = surfaceEl.clientHeight / naturalHeight;
       if (elName) {
@@ -130,6 +140,11 @@
         elNumber.style.left = `${state.numberX}%`;
         elNumber.style.top = `${state.numberY * scale}px`;
         elNumber.style.display = state.showNumber ? 'block' : 'none';
+      }
+      if (elQr) {
+        elQr.style.left = `${state.qrX}%`;
+        elQr.style.top = `${state.qrY * scale}px`;
+        elQr.style.display = state.showQr ? 'block' : 'none';
       }
 
       const nameText = elName?.querySelector('.cert-val-name');
@@ -156,6 +171,9 @@
         showNim: inputShowNim ? inputShowNim.checked : true,
         showNumber: inputShowNumber ? inputShowNumber.checked : true,
         numberTpl: inputNumberTemplate ? (inputNumberTemplate.value || 'UMS/LIB-SEM/2026/{num:03d}') : 'UMS/LIB-SEM/2026/001',
+        showQr: inputShowQr ? inputShowQr.checked : false,
+        qrX: parsePct(inputQrX?.value, 85),
+        qrY: inputQrY ? parseCoordinate(inputQrY.value, naturalHeight) : Math.round(naturalHeight * 0.72),
         fontStack,
         weight,
       };
@@ -166,6 +184,8 @@
       if (sliderNimY) sliderNimY.value = state.nimY;
       if (sliderNumberX) sliderNumberX.value = state.numberX;
       if (sliderNumberY) sliderNumberY.value = state.numberY;
+      if (sliderQrX) sliderQrX.value = state.qrX;
+      if (sliderQrY) sliderQrY.value = state.qrY;
       if (sliderFontSize) sliderFontSize.value = state.fontSize;
       if (lblFontSize) lblFontSize.textContent = `${state.fontSize}px`;
       if (pickerColor) pickerColor.value = state.color.startsWith('#') ? state.color : '#1e293b';
@@ -176,6 +196,8 @@
       if (modalChkShowNumber) modalChkShowNumber.checked = state.showNumber;
       if (modalNumberWrap) modalNumberWrap.style.display = state.showNumber ? 'block' : 'none';
       if (modalInputNumberTpl) modalInputNumberTpl.value = state.numberTpl;
+      if (modalChkShowQr) modalChkShowQr.checked = state.showQr;
+      if (modalQrWrap) modalQrWrap.style.display = state.showQr ? 'block' : 'none';
 
       document.querySelectorAll('.cert-badge-name-x').forEach((el) => { el.textContent = `${state.nameX}%`; });
       document.querySelectorAll('.cert-badge-name-y').forEach((el) => { el.textContent = `${state.nameY}px`; });
@@ -189,11 +211,39 @@
       document.querySelectorAll('.cert-badge-number-y').forEach((el) => { el.textContent = `${state.numberY}px`; });
       document.querySelectorAll('.cert-badge-number-xy').forEach((el) => { el.textContent = `${state.numberX}% · ${state.numberY}px`; });
 
+      document.querySelectorAll('.cert-badge-qr-x').forEach((el) => { el.textContent = `${state.qrX}%`; });
+      document.querySelectorAll('.cert-badge-qr-y').forEach((el) => { el.textContent = `${state.qrY}px`; });
+      document.querySelectorAll('.cert-badge-qr-xy').forEach((el) => { el.textContent = `${state.qrX}% · ${state.qrY}px`; });
+
       const formattedNum = state.numberTpl.replace('{num:03d}', '001').replace('{num:04d}', '0001');
       document.querySelectorAll('.cert-val-number').forEach((el) => { el.textContent = formattedNum; });
 
-      applyCanvasLayer(inlineImg, inlineElName, inlineElNim, inlineElNumber, state, 11);
-      applyCanvasLayer(getModalCanvasEl(), modalElName, modalElNim, modalElNumber, state, 15);
+      if (btnPreviewRealPdf) {
+        const baseUrl = btnPreviewRealPdf.getAttribute('data-base-url') || '';
+        if (baseUrl) {
+          const qs = new URLSearchParams({
+            name_x: state.nameX,
+            name_y: state.nameY,
+            nim_x: state.nimX,
+            nim_y: state.nimY,
+            number_x: state.numberX,
+            number_y: state.numberY,
+            font_size: state.fontSize,
+            color: state.color,
+            font_family: currentFontFamily,
+            show_nim: state.showNim ? '1' : '0',
+            show_number: state.showNumber ? '1' : '0',
+            number_tpl: state.numberTpl,
+            show_qr: state.showQr ? '1' : '0',
+            qr_x: state.qrX,
+            qr_y: state.qrY,
+          });
+          btnPreviewRealPdf.setAttribute('href', `${baseUrl}?${qs.toString()}`);
+        }
+      }
+
+      applyCanvasLayer(inlineImg, inlineElName, inlineElNim, inlineElNumber, inlineElQr, state, 11);
+      applyCanvasLayer(getModalCanvasEl(), modalElName, modalElNim, modalElNumber, modalElQr, state, 15);
     }
 
     function updateDimensions() {
@@ -216,7 +266,7 @@
           el.textContent = '1920 × 1080 px (Kanvas 16:9)';
         });
       }
-      [sliderNameY, sliderNimY, sliderNumberY].forEach((slider) => {
+      [sliderNameY, sliderNimY, sliderNumberY, sliderQrY].forEach((slider) => {
         if (slider) slider.max = naturalHeight;
       });
       syncAll();
@@ -337,9 +387,11 @@
     setupDraggable(inlineElNumber, () => inlineImg, inputNumberX, inputNumberY);
     setupDraggable(inlineElName, () => inlineImg, inputNameX, inputNameY);
     setupDraggable(inlineElNim, () => inlineImg, inputNimX, inputNimY);
+    setupDraggable(inlineElQr, () => inlineImg, inputQrX, inputQrY);
     setupDraggable(modalElNumber, getModalCanvasEl, inputNumberX, inputNumberY);
     setupDraggable(modalElName, getModalCanvasEl, inputNameX, inputNameY);
     setupDraggable(modalElNim, getModalCanvasEl, inputNimX, inputNimY);
+    setupDraggable(modalElQr, getModalCanvasEl, inputQrX, inputQrY);
 
     function bindTwoWay(controlEl, targetField, eventName = 'input', isCheckbox = false) {
       if (!controlEl) return;
@@ -366,6 +418,9 @@
     bindTwoWay(modalChkShowNim, inputShowNim, 'change', true);
     bindTwoWay(modalChkShowNumber, inputShowNumber, 'change', true);
     bindTwoWay(modalInputNumberTpl, inputNumberTemplate);
+    bindTwoWay(modalChkShowQr, inputShowQr, 'change', true);
+    bindTwoWay(sliderQrX, inputQrX);
+    bindTwoWay(sliderQrY, inputQrY);
 
     btnAutoCenter?.addEventListener('click', () => {
       [inputNameX, inputNimX, inputNumberX].forEach((inp) => {
@@ -376,7 +431,7 @@
       syncAll();
     });
 
-    [inputNameX, inputNameY, inputNimX, inputNimY, inputNumberX, inputNumberY, inputNameFontSize, inputNameColor, selectFontFamily, inputShowNim, inputShowNumber, inputNumberTemplate].forEach((inp) => {
+    [inputNameX, inputNameY, inputNimX, inputNimY, inputNumberX, inputNumberY, inputQrX, inputQrY, inputNameFontSize, inputNameColor, selectFontFamily, inputShowNim, inputShowNumber, inputShowQr, inputNumberTemplate].forEach((inp) => {
       if (!inp) return;
       inp.addEventListener('input', syncAll);
       inp.addEventListener('change', syncAll);

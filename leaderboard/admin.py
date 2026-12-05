@@ -13,8 +13,10 @@ from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.template.loader import render_to_string
 from django.urls import path, reverse
-from django.shortcuts import redirect, get_object_or_404
+from django.shortcuts import render, redirect, get_object_or_404
+from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
+from .admin_jobs import create_job, update_job, is_job_cancelled, launch_job_thread
 from .models import (
     Member, Faculty, LevelTier, BadgeRule, PointPolicy, SystemLog, Reward,
     PointTransaction, RedemptionClaim, Seminar, SeminarRegistration,
@@ -27,6 +29,13 @@ from .models import (
 
 from datetime import date
 from django.core.cache import cache
+
+
+def _is_ajax_request(request):
+    return (
+        request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        or request.GET.get('async_job') == '1'
+    )
 
 @admin.register(LeaderboardConfig)
 class LeaderboardConfigAdmin(ModelAdmin):
@@ -86,6 +95,23 @@ class LeaderboardConfigAdmin(ModelAdmin):
     
     def has_add_permission(self, request):
         return not LeaderboardConfig.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        if not self.has_view_or_change_permission(request):
+            return super().changelist_view(request, extra_context=extra_context)
+        config = LeaderboardConfig.get_config()
+        return redirect('admin:leaderboard_leaderboardconfig_change', config.pk)
+
+    def response_add(self, request, obj, post_url_continue=None):
+        super().response_add(request, obj, post_url_continue=post_url_continue)
+        return redirect('admin:leaderboard_leaderboardconfig_change', obj.pk)
+
+    def response_change(self, request, obj):
+        super().response_change(request, obj)
+        return redirect('admin:leaderboard_leaderboardconfig_change', obj.pk)
 
     @display(description='Reset Klasemen Aktif')
     def get_active_reset_date(self, obj):
@@ -302,7 +328,7 @@ class SeminarUploadAdmin(ModelAdmin):
             'description': 'Pilih seminar tujuan dan Mode Input: "Daftarkan Peserta Baru" untuk mencatat pendaftar di perpus (status Terdaftar + poin daftar), atau "Presensi & Peserta Susulan" untuk langsung menandai Hadir + poin kehadiran & e-sertifikat.'
         }),
         ('Input Daftar NIM / CSV', {
-            'fields': ('manual_input', 'csv_file', 'processed'),
+            'fields': ('manual_input', 'csv_file', 'send_certificates_after', 'processed'),
             'description': 'Ketik/paste daftar NIM (satu NIM per baris), atau unggah file CSV berisi kolom NIM. Cocok untuk pendaftaran massal maupun peserta walk-in / on-the-spot.'
         }),
     )
@@ -354,6 +380,87 @@ class SeminarUploadAdmin(ModelAdmin):
         if obj.manual_input: parts.append("Manual Textbox")
         return " + ".join(parts) if parts else "-"
     input_method.short_description = "Metode Input"
+
+    def save_model(self, request, obj, form, change):
+        if _is_ajax_request(request) and (obj.csv_file or obj.manual_input):
+            obj._skip_processing = True
+            request._pending_upload_obj = obj
+        super().save_model(request, obj, form, change)
+
+    def _maybe_start_upload_job(self, request, obj, fallback_response):
+        if not getattr(request, '_pending_upload_obj', None):
+            return fallback_response
+
+        redirect_url = getattr(fallback_response, 'url', reverse('admin:leaderboard_seminarupload_changelist'))
+        try:
+            unique_nims = obj.extract_unique_cardnumbers()
+        except Exception:
+            unique_nims = []
+
+        event_label = obj.seminar.title if obj.seminar else (obj.title or 'Seminar')
+        mode_label = 'Daftarkan Peserta' if obj.target_status == 'registered' else 'Presensi & Sertifikat'
+        job_id = create_job(
+            title=f'{mode_label}: {event_label}',
+            total=len(unique_nims),
+            owner_id=request.user.pk,
+            redirect_url=redirect_url,
+        )
+        upload_pk = obj.pk
+
+        def _run():
+            upload_obj = SeminarUpload.objects.select_related('seminar').get(pk=upload_pk)
+
+            def _on_progress(processed, total, current_nim, succeeded, skipped, failed_items, skipped_items=None, message=''):
+                fields = {
+                    'total': total,
+                    'processed': processed,
+                    'current_item': current_nim,
+                    'succeeded': succeeded,
+                    'skipped': skipped,
+                    'failed': len(failed_items),
+                    'failed_items': failed_items,
+                }
+                if skipped_items is not None:
+                    fields['skipped_items'] = skipped_items
+                if message:
+                    fields['message'] = message
+                update_job(job_id, **fields)
+
+            res = upload_obj.process_upload(
+                progress_callback=_on_progress,
+                should_cancel=lambda: is_job_cancelled(job_id),
+            )
+            status = 'cancelled' if res.get('cancelled') else 'done'
+            prefix = 'Dihentikan' if status == 'cancelled' else 'Selesai'
+            skipped_all = list(dict.fromkeys((res.get('skipped_items') or []) + (res.get('email_skipped') or [])))
+            failed_all = list(dict.fromkeys((res.get('failed') or []) + (res.get('email_failed') or [])))
+            summary = (
+                f"{prefix}: {res.get('succeeded', 0)} diproses, "
+                f"{res.get('skipped', 0)} dilewati, {len(res.get('failed', []))} gagal."
+            )
+            if upload_obj.send_certificates_after and upload_obj.target_status == 'attended':
+                summary += f" Email sertifikat: {res.get('email_sent', 0)} terkirim."
+            update_job(
+                job_id,
+                status=status,
+                current_item='',
+                message=summary,
+                skipped=len(skipped_all) if skipped_all else res.get('skipped', 0),
+                skipped_items=skipped_all,
+                failed=len(failed_all),
+                failed_items=failed_all,
+            )
+
+        launch_job_thread(job_id, _run)
+        return JsonResponse({'success': True, 'job_id': job_id})
+
+    def response_add(self, request, obj, post_url_continue=None):
+        resp = super().response_add(request, obj, post_url_continue)
+        return self._maybe_start_upload_job(request, obj, resp)
+
+    def response_change(self, request, obj):
+        resp = super().response_change(request, obj)
+        return self._maybe_start_upload_job(request, obj, resp)
 
 
 @admin.register(SystemLog)
@@ -595,13 +702,39 @@ class ModernSplitDateTimeWidget(forms.SplitDateTimeWidget):
         forms.MultiWidget.__init__(self, widgets, attrs)
 
 
+class SeminarAdminForm(forms.ModelForm):
+    class Meta:
+        model = Seminar
+        fields = '__all__'
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field_name in ('max_participants', 'cert_qr_pos_x', 'cert_qr_pos_y'):
+            if field_name in self.fields:
+                self.fields[field_name].required = False
+
+    def clean_max_participants(self):
+        val = self.cleaned_data.get('max_participants')
+        return 0 if val is None else val
+
+    def clean_cert_qr_pos_x(self):
+        val = self.cleaned_data.get('cert_qr_pos_x')
+        return 85 if val is None else val
+
+    def clean_cert_qr_pos_y(self):
+        val = self.cleaned_data.get('cert_qr_pos_y')
+        return 780 if val is None else val
+
+
 @admin.register(Seminar)
 class SeminarAdmin(ModelAdmin):
+    form = SeminarAdminForm
     list_display = ('title', 'category_badge', 'mode_badge', 'date', 'peserta_stats', 'claim_code_badge', 'code_status', 'quick_actions')
     list_filter = ('category', 'event_mode', 'claim_code_active', 'date')
     search_fields = ('title', 'speaker', 'claim_code', 'location')
+    save_as = True
     actions = ['activate_claim_code', 'deactivate_claim_code', 'regenerate_claim_code']
-    actions_detail = ['regenerate_claim_code_detail']
+    actions_detail = ['regenerate_claim_code_detail', 'open_projector_detail', 'broadcast_reminder_detail']
     readonly_fields = ('image_preview', 'cert_template_preview')
     formfield_overrides = {
         models.DateTimeField: {'widget': ModernSplitDateTimeWidget},
@@ -637,10 +770,10 @@ class SeminarAdmin(ModelAdmin):
                 ),
                 'description': 'Disarankan mengunggah gambar dengan rasio 16:9 (misal 1200x675px) atau 4:3 agar tampilan di TV Kiosk dan Portal optimal.'
             }),
-            ('Waktu Pendaftaran & Poin XP', {
+            ('Waktu Pendaftaran, Poin XP & Kuota', {
                 'fields': (
                     ('registration_open', 'registration_close'),
-                    ('points_register', 'points_attend'),
+                    ('points_register', 'points_attend', 'max_participants'),
                 ),
             }),
             ('Kode Klaim Kehadiran', {
@@ -662,6 +795,7 @@ class SeminarAdmin(ModelAdmin):
                     ('cert_name_pos_x', 'cert_name_pos_y'),
                     ('cert_show_nim', 'cert_nim_pos_x', 'cert_nim_pos_y'),
                     ('cert_show_number', 'cert_number_pos_x', 'cert_number_pos_y'),
+                    ('cert_show_qr', 'cert_qr_pos_x', 'cert_qr_pos_y'),
                 ),
                 'description': 'Nilai ini otomatis diperbarui saat menggeser atau mengatur slider di Studio Kanvas di atas.'
             }),
@@ -673,8 +807,91 @@ class SeminarAdmin(ModelAdmin):
             path('<path:object_id>/toggle-claim-code/', self.admin_site.admin_view(self.toggle_claim_code_view), name='toggle_seminar_claim_code'),
             path('<path:object_id>/send-certificates/', self.admin_site.admin_view(self.send_certificates_view), name='send_seminar_certificates'),
             path('<path:object_id>/export-registrations/', self.admin_site.admin_view(self.export_registrations_view), name='export_seminar_registrations'),
+            path('<path:object_id>/preview-certificate/', self.admin_site.admin_view(self.preview_certificate_view), name='preview_seminar_certificate'),
+            path('<path:object_id>/projector/', self.admin_site.admin_view(self.projector_view), name='seminar_projector'),
+            path('<path:object_id>/broadcast/', self.admin_site.admin_view(self.broadcast_reminder_view), name='seminar_broadcast'),
         ]
         return custom_urls + urls
+
+    def save_model(self, request, obj, form, change):
+        if '_saveasnew' in request.POST:
+            obj.claim_code = ''
+        super().save_model(request, obj, form, change)
+
+    def preview_certificate_view(self, request, object_id):
+        from leaderboard.cert_utils import build_certificate_verify_url, render_certificate_pdf_bytes
+
+        seminar = get_object_or_404(Seminar, pk=object_id)
+        if not seminar.cert_template:
+            return HttpResponse('Template e-sertifikat belum diunggah.', status=404)
+
+        def _q_int(param, default, min_v=None, max_v=None):
+            raw = request.GET.get(param)
+            if raw is None or raw == '':
+                return default
+            try:
+                val = int(float(raw))
+                if min_v is not None:
+                    val = max(min_v, val)
+                if max_v is not None:
+                    val = min(max_v, val)
+                return val
+            except (TypeError, ValueError):
+                return default
+
+        def _q_bool(param, default):
+            raw = request.GET.get(param)
+            if raw is None:
+                return default
+            return raw.lower() in ('1', 'true', 'yes', 'on')
+
+        preview_sem = Seminar(
+            id=seminar.id,
+            title=seminar.title,
+            date=seminar.date,
+            cert_template=seminar.cert_template,
+            cert_font_family=request.GET.get('font_family') or seminar.cert_font_family,
+            cert_name_font_size=_q_int('font_size', seminar.cert_name_font_size, 12, 200),
+            cert_name_color=request.GET.get('color') or seminar.cert_name_color,
+            cert_name_pos_x=_q_int('name_x', seminar.cert_name_pos_x, 0, 100),
+            cert_name_pos_y=_q_int('name_y', seminar.cert_name_pos_y, 0),
+            cert_show_nim=_q_bool('show_nim', seminar.cert_show_nim),
+            cert_nim_pos_x=_q_int('nim_x', seminar.cert_nim_pos_x, 0, 100),
+            cert_nim_pos_y=_q_int('nim_y', seminar.cert_nim_pos_y, 0),
+            cert_show_number=_q_bool('show_number', seminar.cert_show_number),
+            cert_number_template=request.GET.get('number_tpl') or seminar.cert_number_template,
+            cert_number_pos_x=_q_int('number_x', seminar.cert_number_pos_x, 0, 100),
+            cert_number_pos_y=_q_int('number_y', seminar.cert_number_pos_y, 0),
+            cert_show_qr=_q_bool('show_qr', seminar.cert_show_qr),
+            cert_qr_pos_x=_q_int('qr_x', seminar.cert_qr_pos_x, 0, 100),
+            cert_qr_pos_y=_q_int('qr_y', seminar.cert_qr_pos_y, 0),
+        )
+
+        tpl = preview_sem.cert_number_template or 'UMS/LIB-SEM/2026/{num:03d}'
+        try:
+            sample_number = tpl.format(
+                num=1,
+                year=seminar.date.strftime('%Y'),
+                month=seminar.date.strftime('%m'),
+                day=seminar.date.strftime('%d'),
+                nim='L200210001',
+            )
+        except Exception:
+            sample_number = tpl
+
+        origin = f"{request.scheme}://{request.get_host()}"
+        pdf_bytes = render_certificate_pdf_bytes(
+            preview_sem,
+            member_name='MUHAMMAD FULAN AL-FARISI',
+            member_id='L200210001',
+            cert_number=sample_number,
+            verify_url=build_certificate_verify_url(sample_number, base_url=origin),
+        )
+        if not pdf_bytes:
+            return HttpResponse('Gagal membuat preview PDF sertifikat.', status=500)
+        resp = HttpResponse(pdf_bytes, content_type='application/pdf')
+        resp['Content-Disposition'] = f'inline; filename="Preview_Sertifikat_{seminar.pk}.pdf"'
+        return resp
 
     def toggle_claim_code_view(self, request, object_id):
         obj = self.get_object(request, object_id)
@@ -683,7 +900,157 @@ class SeminarAdmin(ModelAdmin):
             obj.save(update_fields=['claim_code_active'])
             status = "Aktif" if obj.claim_code_active else "Nonaktif"
             self.message_user(request, f'Status kode klaim "{obj.title}" diubah menjadi {status}.', level=messages.SUCCESS)
+        if obj and request.GET.get('next') == 'projector':
+            return redirect('admin:seminar_projector', obj.pk)
         return redirect('admin:leaderboard_seminar_changelist')
+
+    def projector_view(self, request, object_id):
+        seminar = get_object_or_404(Seminar, pk=object_id)
+        if not self.has_view_or_change_permission(request, seminar):
+            return redirect('admin:leaderboard_seminar_changelist')
+
+        registered_count = seminar.registrations.count()
+        attended_count = seminar.registrations.filter(status='attended').count()
+        if request.GET.get('format') == 'json':
+            return JsonResponse({
+                'registered_count': registered_count,
+                'attended_count': attended_count,
+                'claim_code': seminar.claim_code,
+                'claim_code_active': seminar.claim_code_active,
+            })
+
+        from leaderboard.views import _generate_qr_svg
+        claim_portal_url = request.build_absolute_uri(f'/seminar/?klaim={seminar.id}')
+        return render(request, 'admin/leaderboard/seminar_projector.html', {
+            'seminar': seminar,
+            'registered_count': registered_count,
+            'attended_count': attended_count,
+            'claim_portal_url': claim_portal_url,
+            'qr_svg': _generate_qr_svg(claim_portal_url, size=260),
+        })
+
+    def broadcast_reminder_view(self, request, object_id):
+        seminar = get_object_or_404(Seminar, pk=object_id)
+        if not self.has_change_permission(request, seminar):
+            if _is_ajax_request(request):
+                return JsonResponse({'success': False, 'error': 'Akses ditolak.'}, status=403)
+            return redirect('admin:leaderboard_seminar_changelist')
+
+        portal_url = request.build_absolute_uri('/seminar/')
+        if request.method == 'POST':
+            from leaderboard.cert_utils import send_seminar_broadcast_batch
+
+            target = (request.POST.get('target') or 'registered').strip()
+            subject = (request.POST.get('subject') or '').strip() or f'[UMSLibrary] Pengingat Seminar: {seminar.title}'
+            message_body = (request.POST.get('message') or '').strip()
+            if not message_body:
+                if _is_ajax_request(request):
+                    return JsonResponse({'success': False, 'error': 'Isi pesan pengingat tidak boleh kosong.'}, status=400)
+                self.message_user(request, 'Isi pesan tidak boleh kosong.', level=messages.ERROR)
+                return redirect('admin:seminar_broadcast', seminar.pk)
+
+            attach_ics = request.POST.get('attach_ics') in ('1', 'true', 'on')
+            qs = seminar.registrations.filter(status='registered') if target == 'registered' else seminar.registrations.all()
+            target_ids = list(qs.values_list('pk', flat=True))
+            change_url = reverse('admin:leaderboard_seminar_change', args=[seminar.pk])
+
+            if _is_ajax_request(request):
+                job_id = create_job(
+                    title=f'Kirim Pengingat: {seminar.title}',
+                    total=len(target_ids),
+                    owner_id=request.user.pk,
+                    redirect_url=change_url,
+                )
+                seminar_pk = seminar.pk
+
+                def _run():
+                    sem_obj = Seminar.objects.get(pk=seminar_pk)
+                    batch_qs = SeminarRegistration.objects.select_related('seminar').filter(pk__in=target_ids)
+
+                    def _on_progress(processed, total, current_nim, sent, skipped_no_email, failed):
+                        update_job(
+                            job_id,
+                            total=total,
+                            processed=processed,
+                            current_item=current_nim,
+                            succeeded=sent,
+                            skipped=len(skipped_no_email),
+                            failed=len(failed),
+                            skipped_items=skipped_no_email,
+                            failed_items=failed,
+                        )
+
+                    res = send_seminar_broadcast_batch(
+                        sem_obj,
+                        batch_qs,
+                        subject=subject,
+                        message_body=message_body,
+                        attach_ics=attach_ics,
+                        portal_url=portal_url,
+                        progress_callback=_on_progress,
+                        should_cancel=lambda: is_job_cancelled(job_id),
+                    )
+                    status = 'cancelled' if res.get('cancelled') else 'done'
+                    if res.get('total', 0) == 0:
+                        summary = 'Belum ada peserta pada target yang dipilih.'
+                    else:
+                        prefix = 'Dihentikan' if status == 'cancelled' else 'Selesai'
+                        summary = (
+                            f"{prefix}: {res.get('sent', 0)} email pengingat terkirim, "
+                            f"{len(res.get('skipped_no_email', []))} tanpa email, "
+                            f"{len(res.get('failed', []))} gagal."
+                        )
+                    update_job(
+                        job_id,
+                        status=status,
+                        current_item='',
+                        message=summary,
+                        skipped_items=res.get('skipped_no_email', []),
+                        failed_items=res.get('failed', []),
+                    )
+
+                launch_job_thread(job_id, _run)
+                return JsonResponse({'success': True, 'job_id': job_id})
+
+            res = send_seminar_broadcast_batch(
+                seminar,
+                SeminarRegistration.objects.select_related('seminar').filter(pk__in=target_ids),
+                subject=subject,
+                message_body=message_body,
+                attach_ics=attach_ics,
+                portal_url=portal_url,
+            )
+            self.message_user(
+                request,
+                f"Pengingat dikirim: {res['sent']} berhasil, {len(res['skipped_no_email'])} tanpa email, {len(res['failed'])} gagal.",
+                level=messages.SUCCESS if res['sent'] else messages.INFO,
+            )
+            return redirect(change_url)
+
+        local_dt = timezone.localtime(seminar.date).strftime('%d %B %Y, %H:%M WIB')
+        loc_line = f"Link Virtual Room : {seminar.meeting_url}" if seminar.event_mode in ('online', 'hybrid') and seminar.meeting_url else f"Lokasi Acara      : {seminar.location or 'Ruang Seminar Perpustakaan UMS'}"
+        default_subject = f"[UMSLibrary] Pengingat Seminar: {seminar.title}"
+        default_message = (
+            f"Kami mengingatkan bahwa kegiatan berikut akan segera dilaksanakan:\n\n"
+            f"• Judul Acara       : {seminar.title}\n"
+            f"• Narasumber        : {seminar.speaker}\n"
+            f"• Waktu             : {local_dt}\n"
+            f"• {loc_line}\n\n"
+            f"Di akhir sesi, silakan buka portal {portal_url} dan masukkan Kode Klaim dari panitia untuk mendapatkan +{seminar.points_attend} XP serta e-sertifikat.\n\n"
+            f"Salam hangat,\nPanitia Perpustakaan UMS"
+        )
+        registered_only_count = seminar.registrations.filter(status='registered').count()
+        total_count = seminar.registrations.count()
+        context = {
+            **self.admin_site.each_context(request),
+            'seminar': seminar,
+            'opts': self.model._meta,
+            'registered_only_count': registered_only_count,
+            'total_count': total_count,
+            'default_subject': default_subject,
+            'default_message': default_message,
+        }
+        return render(request, 'admin/leaderboard/seminar_broadcast.html', context)
 
     def export_registrations_view(self, request, object_id):
         from leaderboard.exports import export_seminar_registrations_excel
@@ -700,9 +1067,79 @@ class SeminarAdmin(ModelAdmin):
     def send_certificates_view(self, request, object_id):
         obj = self.get_object(request, object_id)
         if not obj or not self.has_change_permission(request, obj):
+            if _is_ajax_request(request):
+                return JsonResponse({'success': False, 'error': 'Akses ditolak atau seminar tidak ditemukan.'}, status=403)
             return redirect('admin:leaderboard_seminar_changelist')
 
         from leaderboard.cert_utils import send_seminar_certificates_batch
+
+        if _is_ajax_request(request):
+            if not obj.cert_template:
+                return JsonResponse({
+                    'success': False,
+                    'error': f'Template e-sertifikat untuk "{obj.title}" belum diunggah.',
+                }, status=400)
+
+            unsent_count = obj.registrations.filter(status='attended', certificate_sent_at__isnull=True).count()
+            job_id = create_job(
+                title=f'Kirim E-Sertifikat: {obj.title}',
+                total=unsent_count,
+                owner_id=request.user.pk,
+                redirect_url=reverse('admin:leaderboard_seminar_changelist'),
+            )
+            seminar_pk = obj.pk
+
+            def _run():
+                seminar_obj = Seminar.objects.get(pk=seminar_pk)
+
+                def _on_progress(processed, total, current_nim, sent, skipped_no_email, failed):
+                    update_job(
+                        job_id,
+                        total=total,
+                        processed=processed,
+                        current_item=current_nim,
+                        succeeded=sent,
+                        skipped=len(skipped_no_email),
+                        failed=len(failed),
+                        skipped_items=skipped_no_email,
+                        failed_items=failed,
+                    )
+
+                res = send_seminar_certificates_batch(
+                    seminar_obj,
+                    only_unsent=True,
+                    progress_callback=_on_progress,
+                    should_cancel=lambda: is_job_cancelled(job_id),
+                )
+                status = 'cancelled' if res.get('cancelled') else 'done'
+                if status == 'cancelled':
+                    summary = (
+                        f"Dihentikan: {res.get('sent', 0)} terkirim, "
+                        f"{len(res.get('skipped_no_email', []))} dilewati (tanpa email), "
+                        f"{len(res.get('failed', []))} gagal."
+                    )
+                elif res.get('total', 0) == 0 and res.get('already_sent'):
+                    summary = f'Semua peserta hadir ({res["already_sent"]}) sudah dikirimi e-sertifikat sebelumnya.'
+                elif res.get('total', 0) == 0:
+                    summary = f'Belum ada peserta hadir yang menunggu pengiriman pada "{seminar_obj.title}".'
+                else:
+                    summary = (
+                        f"Selesai: {res.get('sent', 0)} terkirim, "
+                        f"{len(res.get('skipped_no_email', []))} dilewati (tanpa email), "
+                        f"{len(res.get('failed', []))} gagal."
+                    )
+                update_job(
+                    job_id,
+                    status=status,
+                    current_item='',
+                    message=summary,
+                    skipped_items=res.get('skipped_no_email', []),
+                    failed_items=res.get('failed', []),
+                )
+
+            launch_job_thread(job_id, _run)
+            return JsonResponse({'success': True, 'job_id': job_id})
+
         result = send_seminar_certificates_batch(obj, only_unsent=True)
 
         if result['no_template']:
@@ -791,9 +1228,18 @@ class SeminarAdmin(ModelAdmin):
 
     @display(description='Kode Klaim', ordering='claim_code')
     def claim_code_badge(self, obj):
+        proj_url = reverse('admin:seminar_projector', args=[obj.id])
         return format_html(
-            '<span style="display:inline-flex; align-items:center; background:#F3F4F6; color:#111827; border:1px solid #E5E7EB; padding:3px 8px; border-radius:6px; font-family:ui-monospace,JetBrains Mono,monospace; font-size:11px; font-weight:600; white-space:nowrap;">{}</span>',
-            obj.claim_code
+            '<div style="display:inline-flex; align-items:center; gap:5px; white-space:nowrap;">'
+            '<span style="display:inline-flex; align-items:center; background:#F3F4F6; color:#111827; border:1px solid #E5E7EB; padding:3px 8px; border-radius:6px; font-family:ui-monospace,JetBrains Mono,monospace; font-size:11px; font-weight:600;">{}</span>'
+            '<a href="{}" target="_blank" title="Buka Layar Proyektor QR &amp; Kode Klaim" '
+            'style="display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:6px; border:1px solid #D1D5DB; background:#FFFFFF; color:#374151; text-decoration:none;">'
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+            '<rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect>'
+            '<rect x="3" y="14" width="7" height="7"></rect><path d="M14 14h3v3h-3z"></path><path d="M17 17h4v4h-4z"></path></svg>'
+            '</a></div>',
+            obj.claim_code,
+            proj_url,
         )
 
     @display(description='Poster')
@@ -856,14 +1302,17 @@ class SeminarAdmin(ModelAdmin):
     def peserta_stats(self, obj):
         total = obj.registrations.count()
         hadir = obj.registrations.filter(status='attended').count()
+        quota_label = f' / {obj.max_participants}' if obj.max_participants else ''
         if total == 0 and hadir == 0:
+            if obj.max_participants:
+                return format_html('<span style="color:#6b7280; font-size:11px;">0 / {} Kuota</span>', obj.max_participants)
             return format_html('<span style="color:#9ca3af; font-size:11px;">Belum ada peserta</span>')
         return format_html(
             '<div style="font-size:12px; font-weight:600; line-height:1.4;">'
-            '<span style="color:#3b82f6;">{} Terdaftar</span><br>'
+            '<span style="color:#3b82f6;">{}{} Terdaftar</span><br>'
             '<span style="color:#10b981;">{} Hadir</span>'
             '</div>',
-            total, hadir
+            total, quota_label, hadir
         )
 
     @display(description='Aksi Cepat')
@@ -888,7 +1337,7 @@ class SeminarAdmin(ModelAdmin):
             cert_action_html = format_html(
                 '<a href="{}" data-confirm-title="Kirim E-Sertifikat Seminar" '
                 'data-confirm-message="Kirim e-sertifikat PDF via email aktif (Koha / manual) ke {} peserta hadir yang belum dikirimi pada acara \'{}\'?" '
-                'data-confirm-variant="primary" data-confirm-cta="Kirim Sekarang" '
+                'data-confirm-variant="primary" data-confirm-cta="Kirim Sekarang" data-async-job="1" '
                 'style="display:inline-flex; align-items:center; gap:5px; background:#047857; color:#FFFFFF; border:1px solid #065F46; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
                 '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>'
                 'Kirim Sertifikat ({})</a>',
@@ -963,6 +1412,24 @@ class SeminarAdmin(ModelAdmin):
             level=messages.SUCCESS,
         )
         return redirect(reverse('admin:leaderboard_seminar_change', args=[seminar.pk]))
+
+    @action(
+        description="Layar Proyektor QR",
+        url_path="projector-action",
+        icon="qr_code_2",
+        permissions=["view"],
+    )
+    def open_projector_detail(self, request, object_id):
+        return redirect(reverse('admin:seminar_projector', args=[object_id]))
+
+    @action(
+        description="Kirim Pengingat",
+        url_path="broadcast-action",
+        icon="campaign",
+        permissions=["change"],
+    )
+    def broadcast_reminder_detail(self, request, object_id):
+        return redirect(reverse('admin:seminar_broadcast', args=[object_id]))
 
 
 class SeminarRegistrationChangeList(ChangeList):
@@ -1191,6 +1658,61 @@ class SeminarRegistrationAdmin(ModelAdmin):
     @admin.action(description="Generate / Regenerate Ulang Sertifikat PDF Peserta")
     def generate_certificates_action(self, request, queryset):
         from leaderboard.cert_utils import generate_certificate_pdf
+
+        if _is_ajax_request(request):
+            target_rows = [
+                (reg.pk, reg.member_id)
+                for reg in queryset.filter(status='attended').select_related('seminar')
+                if reg.seminar.cert_template
+            ]
+            total = len(target_rows)
+            job_id = create_job(
+                title='Generate Sertifikat PDF Peserta',
+                total=total,
+                owner_id=request.user.pk,
+                redirect_url=request.get_full_path(),
+            )
+
+            def _run():
+                regs_by_pk = {
+                    r.pk: r
+                    for r in SeminarRegistration.objects.select_related('seminar').filter(
+                        pk__in=[pk for pk, _ in target_rows]
+                    )
+                }
+                succeeded = 0
+                failed_items = []
+                cancelled = False
+                for idx, (reg_pk, member_id) in enumerate(target_rows, 1):
+                    if is_job_cancelled(job_id):
+                        cancelled = True
+                        break
+                    reg = regs_by_pk.get(reg_pk)
+                    if reg and reg.seminar.cert_template:
+                        try:
+                            generate_certificate_pdf(reg)
+                            succeeded += 1
+                        except Exception:
+                            failed_items.append(member_id)
+                    update_job(
+                        job_id,
+                        processed=idx,
+                        current_item=member_id,
+                        succeeded=succeeded,
+                        failed=len(failed_items),
+                        failed_items=failed_items,
+                    )
+                status = 'cancelled' if cancelled else 'done'
+                if total == 0:
+                    msg = 'Tidak ada peserta berstatus Hadir dengan template sertifikat pada pilihan ini.'
+                else:
+                    prefix = 'Dihentikan' if cancelled else 'Selesai'
+                    msg = f'{prefix}: {succeeded} sertifikat PDF di-generate, {len(failed_items)} gagal.'
+                update_job(job_id, status=status, current_item='', message=msg, failed_items=failed_items)
+
+            launch_job_thread(job_id, _run)
+            return JsonResponse({'success': True, 'job_id': job_id})
+
         generated = 0
         for reg in queryset.filter(status='attended'):
             if reg.seminar.cert_template:
@@ -1239,6 +1761,92 @@ class SeminarRegistrationAdmin(ModelAdmin):
     @admin.action(description="Kirim / Kirim Ulang Email E-Sertifikat (Email Aktif/Koha)")
     def send_certificates_action(self, request, queryset):
         from leaderboard.cert_utils import send_certificate_email, _resolve_participant_contact
+
+        if _is_ajax_request(request):
+            target_rows = [
+                (reg.pk, reg.member_id)
+                for reg in queryset.filter(status='attended').select_related('seminar')
+                if reg.seminar.cert_template
+            ]
+            total = len(target_rows)
+            job_id = create_job(
+                title='Kirim E-Sertifikat Peserta Terpilih',
+                total=total,
+                owner_id=request.user.pk,
+                redirect_url=request.get_full_path(),
+            )
+
+            def _run():
+                from django.core.mail import get_connection
+                regs_by_pk = {
+                    r.pk: r
+                    for r in SeminarRegistration.objects.select_related('seminar').filter(
+                        pk__in=[pk for pk, _ in target_rows]
+                    )
+                }
+                sent = 0
+                skipped_items = []
+                failed_items = []
+                cancelled = False
+                mail_conn = None
+                try:
+                    if target_rows:
+                        try:
+                            mail_conn = get_connection(fail_silently=False)
+                            mail_conn.open()
+                        except Exception:
+                            mail_conn = None
+
+                    for idx, (reg_pk, member_id) in enumerate(target_rows, 1):
+                        if is_job_cancelled(job_id):
+                            cancelled = True
+                            break
+                        reg = regs_by_pk.get(reg_pk)
+                        if reg and reg.seminar.cert_template:
+                            resolved_name, email = _resolve_participant_contact(reg)
+                            if not email:
+                                skipped_items.append(reg.member_id)
+                            elif send_certificate_email(reg, member_name=resolved_name, target_email=email, connection=mail_conn):
+                                sent += 1
+                            else:
+                                failed_items.append(reg.member_id)
+                        update_job(
+                            job_id,
+                            processed=idx,
+                            current_item=member_id,
+                            succeeded=sent,
+                            skipped=len(skipped_items),
+                            failed=len(failed_items),
+                            skipped_items=skipped_items,
+                            failed_items=failed_items,
+                        )
+                finally:
+                    if mail_conn is not None:
+                        try:
+                            mail_conn.close()
+                        except Exception:
+                            pass
+
+                status = 'cancelled' if cancelled else 'done'
+                if total == 0:
+                    msg = 'Tidak ada peserta berstatus Hadir dengan template sertifikat pada pilihan ini.'
+                else:
+                    prefix = 'Dihentikan' if cancelled else 'Selesai'
+                    msg = (
+                        f'{prefix}: {sent} terkirim, {len(skipped_items)} dilewati (tanpa email), '
+                        f'{len(failed_items)} gagal.'
+                    )
+                update_job(
+                    job_id,
+                    status=status,
+                    current_item='',
+                    message=msg,
+                    skipped_items=skipped_items,
+                    failed_items=failed_items,
+                )
+
+            launch_job_thread(job_id, _run)
+            return JsonResponse({'success': True, 'job_id': job_id})
 
         sent = 0
         skipped = []

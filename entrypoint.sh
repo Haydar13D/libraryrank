@@ -10,9 +10,12 @@ fi
 echo "[Entrypoint] Running database migrations..."
 python manage.py migrate --noinput
 
+echo "[Entrypoint] Collecting static files..."
+python manage.py collectstatic --noinput
+
 # Execute CMD passed to container or default gunicorn
 if [ $# -gt 0 ]; then
     exec "$@"
 else
-    exec gunicorn --bind 0.0.0.0:8000 --certfile /app/cert.pem --keyfile /app/key.pem --workers 2 --reload libraryrank.wsgi:application
+    exec gunicorn --bind 0.0.0.0:8000 --certfile /app/cert.pem --keyfile /app/key.pem --workers 2 --reload config.wsgi:application
 fi

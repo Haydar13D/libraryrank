@@ -15,4 +15,4 @@ scratch/
 docs/
 *.md
 !README.md
-
+.docs/

@@ -19,7 +19,7 @@ if BASE_DIR not in sys.path:
 
 import django
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'libraryrank.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 django.setup()
 
 from leaderboard.models import (

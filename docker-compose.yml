@@ -26,7 +26,7 @@ services:
       - .env
     environment:
       - DB_HOST=db
-    command: gunicorn --bind 0.0.0.0:8000 --certfile /app/cert.pem --keyfile /app/key.pem --workers 3 --timeout 120 --reload libraryrank.wsgi:application
+    command: gunicorn --bind 0.0.0.0:8000 --certfile /app/cert.pem --keyfile /app/key.pem --workers 3 --timeout 120 --reload config.wsgi:application
     restart: unless-stopped
     depends_on:
       db:

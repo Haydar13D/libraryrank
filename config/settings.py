@@ -57,7 +57,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-ROOT_URLCONF = 'libraryrank.urls'
+ROOT_URLCONF = 'config.urls'
 
 TEMPLATES = [
     {
@@ -76,7 +76,7 @@ TEMPLATES = [
     },
 ]
 
-WSGI_APPLICATION = 'libraryrank.wsgi.application'
+WSGI_APPLICATION = 'config.wsgi.application'
 
 # ─────────────────────────────────────────────────────────────
 # DATABASES
@@ -216,7 +216,14 @@ CACHES = {
         'OPTIONS': {
             'MAX_ENTRIES': 5000,
         },
-    }
+    },
+    'admin_jobs': {
+        'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+        'LOCATION': os.path.join(tempfile.gettempdir(), 'libraryrank_jobs_cache'),
+        'OPTIONS': {
+            'MAX_ENTRIES': 500,
+        },
+    },
 }
 
 # ─────────────────────────────────────────────────────────────
@@ -329,7 +336,7 @@ UNFOLD = {
                         "link": reverse_lazy("admin:leaderboard_badgerule_changelist"),
                     },
                     {
-                        "title": "Kebijakan Poin XP",
+                        "title": "Pengaturan Poin XP",
                         "icon": "rule",
                         "link": reverse_lazy("admin:leaderboard_pointpolicy_changelist"),
                     },

@@ -10,7 +10,7 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client, RequestFactory, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, TransactionTestCase, override_settings
 from PIL import Image
 from django.urls import reverse
 from django.utils import timezone
@@ -1656,4 +1656,538 @@ class SeminarClaimCodeTests(TestCase):
             self.assertEqual(detail['name'], 'Nadia Putri')
             # Only recent_borrows SQL ran inside get_live_member_detail when caches were warm
             self.assertEqual(koha_cursor.execute.call_count, call_count_before + 1)
+
+
+class AdminBatchProgressJobTests(TestCase):
+    def setUp(self):
+        tmp_media = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp_media.cleanup)
+        self.enterContext(override_settings(MEDIA_ROOT=tmp_media.name))
+        self.admin = User.objects.create_superuser('admin_prog', 'adminprog@test.com', 'pass1234')
+        self.staff_other = User.objects.create_user('staff_other', 'staffother@test.com', 'pass1234', is_staff=True)
+        self.normal_user = User.objects.create_user('normal_prog', 'normal@test.com', 'pass1234')
+
+        img_buf = BytesIO()
+        Image.new('RGB', (800, 600), color='white').save(img_buf, format='PNG')
+        self.cert_file = SimpleUploadedFile('cert_tpl.png', img_buf.getvalue(), content_type='image/png')
+
+        now = timezone.now()
+        self.seminar = Seminar.objects.create(
+            title='Workshop Progress UI',
+            speaker='Narasumber Uji',
+            date=now,
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=1),
+            cert_template=self.cert_file,
+        )
+
+    @staticmethod
+    def _run_inline(job_id, target_fn):
+        from leaderboard.admin_jobs import update_job
+        try:
+            target_fn()
+        except Exception as exc:
+            update_job(job_id, status='error', message=str(exc))
+
+    def test_job_api_auth_and_error_codes(self):
+        from leaderboard.admin_jobs import create_job
+
+        job_id = create_job('Uji Akses', total=2, owner_id=self.admin.pk)
+
+        self.assertEqual(self.client.get(f'/api/admin/jobs/{job_id}/').status_code, 403)
+        self.assertEqual(self.client.post(f'/api/admin/jobs/{job_id}/cancel/').status_code, 403)
+
+        self.client.force_login(self.normal_user)
+        self.assertEqual(self.client.get(f'/api/admin/jobs/{job_id}/').status_code, 403)
+        self.assertEqual(self.client.post(f'/api/admin/jobs/{job_id}/cancel/').status_code, 403)
+
+        self.client.force_login(self.staff_other)
+        self.assertEqual(self.client.get(f'/api/admin/jobs/{job_id}/').status_code, 403)
+        self.assertEqual(self.client.post(f'/api/admin/jobs/{job_id}/cancel/').status_code, 403)
+
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(f'/api/admin/jobs/{job_id}/cancel/').status_code, 405)
+        self.assertEqual(self.client.get('/api/admin/jobs/does_not_exist/').status_code, 404)
+
+    def test_send_certificates_view_async_job_and_cache_isolation(self):
+        SeminarRegistration.objects.create(
+            seminar=self.seminar,
+            member_id='L200230701',
+            email='satu@student.ums.ac.id',
+            email_manual=True,
+            status='attended',
+        )
+        SeminarRegistration.objects.create(
+            seminar=self.seminar,
+            member_id='L200230702',
+            email='L200230702@student.ums.ac.id',
+            email_manual=False,
+            status='attended',
+        )
+
+        self.client.force_login(self.admin)
+        url = reverse('admin:send_seminar_certificates', args=[self.seminar.pk])
+
+        with patch('leaderboard.admin.launch_job_thread', side_effect=self._run_inline), \
+             patch('leaderboard.cert_utils.resolve_koha_borrower_contact', side_effect=lambda nim: ('Peserta', 'satu@ums.ac.id' if nim == 'L200230701' else '')), \
+             patch('leaderboard.cert_utils.send_certificate_email', return_value=True):
+            resp = self.client.get(url, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertTrue(payload['success'])
+        job_id = payload['job_id']
+
+        # Default cache clear must NOT erase admin_jobs tracking
+        cache.clear()
+
+        status_resp = self.client.get(f'/api/admin/jobs/{job_id}/')
+        self.assertEqual(status_resp.status_code, 200)
+        job = status_resp.json()['job']
+        self.assertEqual(job['status'], 'done')
+        self.assertEqual(job['total'], 2)
+        self.assertEqual(job['processed'], 2)
+        self.assertEqual(job['succeeded'], 1)
+        self.assertEqual(job['skipped'], 1)
+        self.assertEqual(job['skipped_items'], ['L200230702'])
+
+    def test_seminar_upload_admin_async_formdata(self):
+        self.client.force_login(self.admin)
+        add_url = reverse('admin:leaderboard_seminarupload_add')
+
+        with patch('leaderboard.admin.launch_job_thread', side_effect=self._run_inline), \
+             patch('leaderboard.cert_utils.resolve_koha_borrowers_bulk', return_value={
+                 'L200230801': ('Mhs Satu', 'mhs1@ums.ac.id'),
+                 'L200230802': ('Mhs Dua', 'mhs2@ums.ac.id'),
+             }), \
+             patch('leaderboard.cert_utils.generate_certificate_pdf'):
+            resp = self.client.post(
+                add_url,
+                data={
+                    'seminar': self.seminar.pk,
+                    'target_status': 'attended',
+                    'manual_input': 'L200230801\nL200230802',
+                    '_save': 'Save',
+                },
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            )
+
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertTrue(payload['success'])
+
+        job = self.client.get(f'/api/admin/jobs/{payload["job_id"]}/').json()['job']
+        self.assertEqual(job['status'], 'done')
+        self.assertEqual(job['total'], 2)
+        self.assertEqual(job['processed'], 2)
+        self.assertEqual(
+            SeminarRegistration.objects.filter(seminar=self.seminar, status='attended').count(),
+            2,
+        )
+
+    def test_registration_bulk_actions_async_and_cancel(self):
+        r1 = SeminarRegistration.objects.create(
+            seminar=self.seminar,
+            member_id='L200230901',
+            email='r1@ums.ac.id',
+            email_manual=True,
+            status='attended',
+        )
+        r2 = SeminarRegistration.objects.create(
+            seminar=self.seminar,
+            member_id='L200230902',
+            email='r2@ums.ac.id',
+            email_manual=True,
+            status='attended',
+        )
+        self.client.force_login(self.admin)
+        cl_url = reverse('admin:leaderboard_seminarregistration_changelist')
+
+        with patch('leaderboard.admin.launch_job_thread', side_effect=self._run_inline), \
+             patch('leaderboard.cert_utils.generate_certificate_pdf') as mock_gen:
+            resp_gen = self.client.post(
+                cl_url,
+                data={
+                    'action': 'generate_certificates_action',
+                    '_selected_action': [str(r1.pk), str(r2.pk)],
+                    'index': '0',
+                },
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            )
+        self.assertEqual(resp_gen.status_code, 200)
+        self.assertEqual(mock_gen.call_count, 2)
+        gen_job = self.client.get(f'/api/admin/jobs/{resp_gen.json()["job_id"]}/').json()['job']
+        self.assertEqual(gen_job['status'], 'done')
+        self.assertEqual(gen_job['succeeded'], 2)
+
+        with patch('leaderboard.admin.launch_job_thread', side_effect=self._run_inline), \
+             patch('leaderboard.cert_utils.send_certificate_email', return_value=True) as mock_send:
+            resp_send = self.client.post(
+                cl_url,
+                data={
+                    'action': 'send_certificates_action',
+                    '_selected_action': [str(r1.pk), str(r2.pk)],
+                    'index': '0',
+                },
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            )
+        self.assertEqual(resp_send.status_code, 200)
+        self.assertEqual(mock_send.call_count, 2)
+        send_job = self.client.get(f'/api/admin/jobs/{resp_send.json()["job_id"]}/').json()['job']
+        self.assertEqual(send_job['status'], 'done')
+        self.assertEqual(send_job['succeeded'], 2)
+
+        # Verify cancel endpoint halts remaining batch items mid-flight
+        from leaderboard.admin_jobs import create_job, is_job_cancelled
+        from leaderboard.cert_utils import send_seminar_certificates_batch
+
+        cancel_job_id = create_job('Uji Batal', total=2, owner_id=self.admin.pk)
+        sent_nims = []
+
+        def _send_and_cancel(reg, **kwargs):
+            sent_nims.append(reg.member_id)
+            self.client.post(f'/api/admin/jobs/{cancel_job_id}/cancel/')
+            return True
+
+        with patch('leaderboard.cert_utils.send_certificate_email', side_effect=_send_and_cancel):
+            res = send_seminar_certificates_batch(
+                self.seminar,
+                only_unsent=False,
+                should_cancel=lambda: is_job_cancelled(cancel_job_id),
+            )
+        self.assertTrue(res['cancelled'])
+        self.assertEqual(len(sent_nims), 1)
+
+
+class SeminarUploadRealThreadTests(TransactionTestCase):
+    def test_upload_add_real_thread_waits_for_transaction_commit(self):
+        import time
+
+        admin = User.objects.create_superuser('admin_tx', 'admintx@test.com', 'pass1234')
+        now = timezone.now()
+        seminar = Seminar.objects.create(
+            title='Bedah Buku Real Thread',
+            speaker='Narasumber Tx',
+            date=now,
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=1),
+        )
+        self.client.force_login(admin)
+        add_url = reverse('admin:leaderboard_seminarupload_add')
+
+        with patch('leaderboard.cert_utils.resolve_koha_borrowers_bulk', return_value={}):
+            resp = self.client.post(
+                add_url,
+                data={
+                    'seminar': seminar.pk,
+                    'target_status': 'registered',
+                    'manual_input': 'L200230991\nL200230992',
+                    '_save': 'Save',
+                },
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            )
+
+        self.assertEqual(resp.status_code, 200)
+        job_id = resp.json()['job_id']
+
+        job = None
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            job = self.client.get(f'/api/admin/jobs/{job_id}/').json()['job']
+            if job['status'] != 'running':
+                break
+            time.sleep(0.05)
+
+        self.assertIsNotNone(job)
+        self.assertEqual(job['status'], 'done', msg=f"Unexpected job state: {job}")
+        self.assertEqual(job['processed'], 2)
+        self.assertEqual(
+            SeminarRegistration.objects.filter(seminar=seminar, status='registered').count(),
+            2,
+        )
+
+
+class SeminarSecurityQuotaAndVerifyTests(TestCase):
+    def setUp(self):
+        from django.core.cache import caches
+        caches['admin_jobs'].clear()
+        cache.clear()
+        tmp_media = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp_media.cleanup)
+        self.enterContext(override_settings(MEDIA_ROOT=tmp_media.name))
+        self.admin = User.objects.create_superuser('admin_sec', 'adminsec@test.com', 'pass1234')
+        img_buf = BytesIO()
+        Image.new('RGB', (1200, 800), color='white').save(img_buf, format='PNG')
+        self.cert_file = SimpleUploadedFile('cert_qr.png', img_buf.getvalue(), content_type='image/png')
+
+        now = timezone.now()
+        self.seminar = Seminar.objects.create(
+            title='Workshop Literasi & SKPI',
+            speaker='Dr. Pustakawan',
+            date=now + real_timedelta(days=2),
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=1),
+            max_participants=1,
+            claim_code_active=True,
+            cert_template=self.cert_file,
+            cert_number_template='UMS/LIB-TEST/2026/{num:03d}',
+            cert_show_qr=True,
+        )
+
+    def tearDown(self):
+        from django.core.cache import caches
+        caches['admin_jobs'].clear()
+
+    def test_certificate_verify_page_and_qr_pdf_preview(self):
+        from leaderboard.cert_utils import generate_certificate_pdf
+
+        reg = SeminarRegistration.objects.create(
+            seminar=self.seminar,
+            member_id='L200231001',
+            email='alumni@ums.ac.id',
+            email_manual=True,
+            status='attended',
+            attended_at=timezone.now(),
+        )
+        with patch('leaderboard.cert_utils.resolve_koha_borrower_contact', return_value=('Budi Santoso', 'alumni@ums.ac.id')):
+            pdf_bytes = generate_certificate_pdf(reg)
+
+        self.assertTrue(pdf_bytes.startswith(b'%PDF'))
+        reg.refresh_from_db()
+        self.assertEqual(reg.certificate_number, 'UMS/LIB-TEST/2026/001')
+
+        with patch('leaderboard.cert_utils.resolve_koha_borrower_contact', return_value=('Budi Santoso', 'alumni@ums.ac.id')):
+            valid_resp = self.client.get(f'/sertifikat/cek/?nomor={reg.certificate_number}')
+        self.assertEqual(valid_resp.status_code, 200)
+        html = valid_resp.content.decode('utf-8')
+        self.assertIn('Sertifikat Terverifikasi Valid', html)
+        self.assertIn('Budi Santoso', html)
+        self.assertIn('L200231001', html)
+        self.assertNotIn('alumni@ums.ac.id', html)
+
+        invalid_resp = self.client.get('/sertifikat/cek/?nomor=TIDAK-ADA-999')
+        self.assertEqual(invalid_resp.status_code, 200)
+        self.assertIn('Nomor Sertifikat Tidak Ditemukan', invalid_resp.content.decode('utf-8'))
+
+        preview_url = reverse('admin:preview_seminar_certificate', args=[self.seminar.pk])
+        self.assertIn(self.client.get(preview_url).status_code, (302, 403))
+
+        self.client.force_login(self.admin)
+        prev_resp = self.client.get(f'{preview_url}?show_qr=1&qr_x=80&qr_y=600&name_x=50&name_y=400')
+        self.assertEqual(prev_resp.status_code, 200)
+        self.assertEqual(prev_resp['Content-Type'], 'application/pdf')
+        self.assertTrue(prev_resp.content.startswith(b'%PDF'))
+
+    def test_quota_enforcement_ics_and_health(self):
+        Member.objects.create(member_id='L200231011', name='Peserta Satu', role='student', email='p1@student.ums.ac.id')
+        Member.objects.create(member_id='L200231012', name='Peserta Dua', role='student', email='p2@student.ums.ac.id')
+
+        with patch('leaderboard.views._resolve_koha_or_local_member', side_effect=[
+            (Member.objects.get(member_id='L200231011'), 'Peserta Satu', 'p1@student.ums.ac.id'),
+            (Member.objects.get(member_id='L200231012'), 'Peserta Dua', 'p2@student.ums.ac.id'),
+        ]):
+            r1 = self.client.post(
+                '/api/seminar/register/',
+                data=json.dumps({'member_id': 'L200231011', 'seminar_id': self.seminar.pk}),
+                content_type='application/json',
+            )
+            self.assertEqual(r1.status_code, 200)
+
+            r2 = self.client.post(
+                '/api/seminar/register/',
+                data=json.dumps({'member_id': 'L200231012', 'seminar_id': self.seminar.pk}),
+                content_type='application/json',
+            )
+            self.assertEqual(r2.status_code, 400)
+            self.assertIn('penuh', r2.json()['error'].lower())
+
+        list_resp = self.client.get('/api/seminar/list/').json()
+        sem_item = next(s for s in list_resp['seminars'] if s['id'] == self.seminar.pk)
+        self.assertTrue(sem_item['is_full'])
+        self.assertEqual(sem_item['remaining_quota'], 0)
+        self.assertEqual(sem_item['registered_count'], 1)
+
+        with patch('leaderboard.views.get_live_members', return_value=[]), \
+             patch('leaderboard.views.get_live_daily_visits', return_value=[]):
+            ov = self.client.get('/api/overview/?include_kiosk=1').json()
+        kiosk_sem = next(s for s in ov['kiosk']['seminars'] if s['id'] == self.seminar.pk)
+        self.assertTrue(kiosk_sem['is_full'])
+        self.assertEqual(kiosk_sem['reg_status'], 'Kuota Penuh')
+
+        ics_resp = self.client.get(f'/api/seminar/{self.seminar.pk}/calendar.ics')
+        self.assertEqual(ics_resp.status_code, 200)
+        self.assertIn('text/calendar', ics_resp['Content-Type'])
+        ics_body = ics_resp.content.decode('utf-8')
+        self.assertIn('BEGIN:VCALENDAR', ics_body)
+        self.assertIn('SUMMARY:Workshop Literasi & SKPI', ics_body)
+
+        health_resp = self.client.get('/health/')
+        self.assertEqual(health_resp.status_code, 200)
+        self.assertEqual(health_resp.json()['status'], 'ok')
+
+    def test_rate_limiting_on_claim_and_verify_owner(self):
+        SeminarRegistration.objects.create(
+            seminar=self.seminar,
+            member_id='L200231020',
+            email='owner@ums.ac.id',
+            email_manual=True,
+            status='registered',
+        )
+
+        for _ in range(5):
+            r = self.client.post(
+                '/api/seminar/claim/',
+                data=json.dumps({'member_id': 'L200231020', 'seminar_id': self.seminar.pk, 'claim_code': 'WRONG1'}),
+                content_type='application/json',
+            )
+            self.assertEqual(r.status_code, 400)
+
+        r6 = self.client.post(
+            '/api/seminar/claim/',
+            data=json.dumps({'member_id': 'L200231020', 'seminar_id': self.seminar.pk, 'claim_code': self.seminar.claim_code}),
+            content_type='application/json',
+        )
+        self.assertEqual(r6.status_code, 429)
+
+        with patch('leaderboard.views._get_owner_verification_emails', return_value={'owner@ums.ac.id'}):
+            for _ in range(5):
+                rv = self.client.post(
+                    '/api/seminar/verify-owner/',
+                    data=json.dumps({'member_id': 'L200231020', 'email': 'wrong@ums.ac.id'}),
+                    content_type='application/json',
+                )
+                self.assertEqual(rv.status_code, 403)
+
+            rv6 = self.client.post(
+                '/api/seminar/verify-owner/',
+                data=json.dumps({'member_id': 'L200231020', 'email': 'owner@ums.ac.id'}),
+                content_type='application/json',
+            )
+            self.assertEqual(rv6.status_code, 429)
+
+    def test_seminar_upload_skipped_items_and_send_certificates_after(self):
+        SeminarRegistration.objects.create(
+            seminar=self.seminar,
+            member_id='L200231031',
+            email='lama@ums.ac.id',
+            email_manual=True,
+            status='attended',
+            attended_at=timezone.now(),
+            certificate_pdf=SimpleUploadedFile('existing.pdf', b'%PDF-1.4\n', content_type='application/pdf'),
+        )
+        upload = SeminarUpload(
+            seminar=self.seminar,
+            target_status='attended',
+            manual_input='L200231031\nL200231032',
+            send_certificates_after=True,
+        )
+        upload._skip_processing = True
+        upload.save()
+
+        with patch('leaderboard.cert_utils.resolve_koha_borrowers_bulk', return_value={
+            'L200231031': ('Peserta Lama', 'lama@ums.ac.id'),
+            'L200231032': ('Peserta Baru', 'baru@ums.ac.id'),
+        }), \
+             patch('leaderboard.cert_utils.resolve_koha_borrower_contact', return_value=('Peserta', 'test@ums.ac.id')), \
+             patch('leaderboard.cert_utils.generate_certificate_pdf'), \
+             patch('leaderboard.cert_utils.send_certificate_email', return_value=True) as mock_email:
+            res = upload.process_upload()
+
+        self.assertEqual(res['skipped'], 1)
+        self.assertEqual(res['skipped_items'], ['L200231031'])
+        self.assertGreaterEqual(res['email_sent'], 1)
+        self.assertGreaterEqual(mock_email.call_count, 1)
+
+    def test_leaderboard_config_changelist_redirects_to_settings_form(self):
+        cfg = LeaderboardConfig.get_config()
+        self.client.force_login(self.admin)
+
+        cl_url = reverse('admin:leaderboard_leaderboardconfig_changelist')
+        resp = self.client.get(cl_url)
+        self.assertRedirects(
+            resp,
+            reverse('admin:leaderboard_leaderboardconfig_change', args=[cfg.pk]),
+        )
+
+        # Unprivileged / non-staff cannot access or bypass changelist redirect
+        self.client.logout()
+        anon_resp = self.client.get(cl_url)
+        self.assertEqual(anon_resp.status_code, 302)
+        self.assertIn('/login', anon_resp['Location'])
+
+    def test_seminar_projector_view_json_and_toggle_redirect(self):
+        SeminarRegistration.objects.create(seminar=self.seminar, member_id='L200231051', status='registered')
+        SeminarRegistration.objects.create(seminar=self.seminar, member_id='L200231052', status='attended')
+
+        proj_url = reverse('admin:seminar_projector', args=[self.seminar.pk])
+        anon = self.client.get(proj_url)
+        self.assertEqual(anon.status_code, 302)
+
+        self.client.force_login(self.admin)
+        resp = self.client.get(proj_url)
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertIn(self.seminar.claim_code, html)
+        self.assertIn('<svg', html)
+        self.assertIn(f'/seminar/?klaim={self.seminar.pk}', html)
+
+        json_resp = self.client.get(f'{proj_url}?format=json').json()
+        self.assertEqual(json_resp['registered_count'], 2)
+        self.assertEqual(json_resp['attended_count'], 1)
+        self.assertEqual(json_resp['claim_code'], self.seminar.claim_code)
+
+        toggle_url = reverse('admin:toggle_seminar_claim_code', args=[self.seminar.pk]) + '?next=projector'
+        t_resp = self.client.get(toggle_url)
+        self.assertRedirects(t_resp, proj_url)
+        self.seminar.refresh_from_db()
+        self.assertFalse(self.seminar.claim_code_active)
+
+    def test_seminar_broadcast_reminder_get_and_async_post(self):
+        SeminarRegistration.objects.create(
+            seminar=self.seminar,
+            member_id='L200231061',
+            email='pendaftar@ums.ac.id',
+            email_manual=True,
+            status='registered',
+        )
+        SeminarRegistration.objects.create(
+            seminar=self.seminar,
+            member_id='L200231062',
+            email='hadir@ums.ac.id',
+            email_manual=True,
+            status='attended',
+        )
+
+        bc_url = reverse('admin:seminar_broadcast', args=[self.seminar.pk])
+        self.client.force_login(self.admin)
+
+        get_resp = self.client.get(bc_url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertIn('seminarBroadcastForm', get_resp.content.decode('utf-8'))
+
+        mail.outbox.clear()
+        with patch('leaderboard.admin.launch_job_thread', side_effect=AdminBatchProgressJobTests._run_inline), \
+             patch('leaderboard.cert_utils.resolve_koha_borrower_contact', return_value=('Budi', None)):
+            post_resp = self.client.post(
+                bc_url,
+                data={
+                    'target': 'registered',
+                    'subject': 'Pengingat Besok',
+                    'message': 'Jangan lupa hadir tepat waktu.',
+                    'attach_ics': '1',
+                },
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            )
+
+        self.assertEqual(post_resp.status_code, 200)
+        job_id = post_resp.json()['job_id']
+        job = self.client.get(f'/api/admin/jobs/{job_id}/').json()['job']
+        self.assertEqual(job['status'], 'done')
+        self.assertEqual(job['succeeded'], 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['pendaftar@ums.ac.id'])
+        self.assertEqual(mail.outbox[0].attachments[0][0], f'seminar-{self.seminar.pk}.ics')
+
+
+
 

@@ -4,7 +4,7 @@ import logging
 from PIL import Image, ImageDraw, ImageFont
 from django.conf import settings
 from django.core.files.base import ContentFile
-from django.core.mail import EmailMessage
+from django.core.mail import EmailMessage, get_connection
 from django.db import connections
 from django.utils import timezone
 
@@ -157,10 +157,99 @@ def _resolve_participant_contact(registration, member_name=None):
     return resolved_name, target_email
 
 
+def _render_qr_pil_image(target_url, box_size_px):
+    """Render a crisp white-framed QR code PIL Image using ReportLab QrCodeWidget."""
+    from reportlab.graphics.barcode import qr
+
+    widget = qr.QrCodeWidget(str(target_url))
+    widget.qr.make()
+    mod_count = widget.qr.getModuleCount()
+    quiet = 2
+    grid_size = mod_count + (quiet * 2)
+    raw = Image.new('RGB', (grid_size, grid_size), (255, 255, 255))
+    pixels = raw.load()
+    for r in range(mod_count):
+        for c in range(mod_count):
+            if widget.qr.isDark(r, c):
+                pixels[c + quiet, r + quiet] = (15, 23, 42)
+    return raw.resize((box_size_px, box_size_px), Image.Resampling.NEAREST)
+
+
+def build_certificate_verify_url(cert_number, base_url=None):
+    """Build verification URL for certificate QR codes."""
+    from urllib.parse import quote
+
+    origin = (base_url or getattr(settings, 'SITE_BASE_URL', '') or 'https://libraryrank.ums.ac.id').rstrip('/')
+    if not cert_number:
+        return f"{origin}/sertifikat/cek/"
+    return f"{origin}/sertifikat/cek/?nomor={quote(str(cert_number), safe='')}"
+
+
+def render_certificate_pdf_bytes(seminar, member_name, member_id, cert_number=None, verify_url=None):
+    """Render certificate PDF bytes for a seminar template without persisting to a model."""
+    if not seminar.cert_template:
+        logger.info(f"Seminar {seminar.id} does not have a cert_template configured.")
+        return None
+
+    try:
+        template_img = Image.open(seminar.cert_template.path)
+        img = template_img.convert('RGB')
+    except Exception as e:
+        logger.error(f"Error opening cert template for seminar {seminar.id}: {e}")
+        return None
+
+    img_w, img_h = img.size
+    draw = ImageDraw.Draw(img)
+    member_name = str(member_name or '').strip()
+
+    show_number = getattr(seminar, 'cert_show_number', True)
+    if show_number and cert_number:
+        num_font = _get_font('arial.ttf', size=max(18, int(seminar.cert_name_font_size * 0.45)))
+        num_y = seminar.cert_number_pos_y
+        num_color = (71, 85, 105)
+        bbox = draw.textbbox((0, 0), cert_number, font=num_font)
+        text_w = bbox[2] - bbox[0]
+        num_x = _calc_centered_x(img_w, text_w, getattr(seminar, 'cert_number_pos_x', 50))
+        draw.text((num_x, num_y), cert_number, font=num_font, fill=num_color)
+
+    name_font = _get_font(seminar.cert_font_family, size=seminar.cert_name_font_size)
+    name_color = _hex_to_rgb(seminar.cert_name_color, default=(30, 41, 59))
+    name_y = seminar.cert_name_pos_y
+    bbox_name = draw.textbbox((0, 0), member_name, font=name_font)
+    name_w = bbox_name[2] - bbox_name[0]
+    name_x = _calc_centered_x(img_w, name_w, getattr(seminar, 'cert_name_pos_x', 50))
+    draw.text((name_x, name_y), member_name, font=name_font, fill=name_color)
+
+    if seminar.cert_show_nim and member_id:
+        nim_text = f"NIM / NIDN: {member_id}"
+        nim_font = _get_font('arial.ttf', size=max(20, int(seminar.cert_name_font_size * 0.42)))
+        nim_color = (100, 116, 139)
+        nim_y = seminar.cert_nim_pos_y
+        bbox_nim = draw.textbbox((0, 0), nim_text, font=nim_font)
+        nim_w = bbox_nim[2] - bbox_nim[0]
+        nim_x = _calc_centered_x(img_w, nim_w, getattr(seminar, 'cert_nim_pos_x', 50))
+        draw.text((nim_x, nim_y), nim_text, font=nim_font, fill=nim_color)
+
+    if getattr(seminar, 'cert_show_qr', False):
+        qr_target = verify_url or build_certificate_verify_url(cert_number or member_id)
+        try:
+            qr_size = max(110, min(220, int(min(img_w, img_h) * 0.14)))
+            qr_img = _render_qr_pil_image(qr_target, qr_size)
+            qr_x = _calc_centered_x(img_w, qr_size, getattr(seminar, 'cert_qr_pos_x', 85))
+            qr_y = min(max(0, img_h - qr_size), int(getattr(seminar, 'cert_qr_pos_y', 780) or 0))
+            img.paste(qr_img, (qr_x, qr_y))
+        except Exception as qr_err:
+            logger.warning("Failed rendering certificate QR for seminar %s: %s", seminar.id, qr_err)
+
+    pdf_io = io.BytesIO()
+    img.save(pdf_io, format='PDF', resolution=300.0)
+    return pdf_io.getvalue()
+
+
 def generate_certificate_pdf(registration, member_name=None):
     """
     Generates a high-resolution PDF certificate for the given SeminarRegistration.
-    Saves the PDF to registration.certificate_pdf and returns the ContentFile / bytes.
+    Saves the PDF to registration.certificate_pdf and returns the PDF bytes.
     """
     seminar = registration.seminar
     if not seminar.cert_template:
@@ -172,18 +261,6 @@ def generate_certificate_pdf(registration, member_name=None):
     else:
         member_name = str(member_name).strip()
 
-    # Open template image
-    try:
-        template_img = Image.open(seminar.cert_template.path)
-        img = template_img.convert('RGB')
-    except Exception as e:
-        logger.error(f"Error opening cert template for seminar {seminar.id}: {e}")
-        return None
-
-    img_w, img_h = img.size
-    draw = ImageDraw.Draw(img)
-
-    # 1. Draw Certificate Number (if enabled and configured)
     show_number = getattr(seminar, 'cert_show_number', True)
     cert_number = registration.certificate_number
     if show_number and not cert_number and seminar.cert_number_template:
@@ -217,52 +294,22 @@ def generate_certificate_pdf(registration, member_name=None):
 
         registration.certificate_number = cert_number
 
-    if show_number and cert_number:
-        num_font = _get_font('arial.ttf', size=max(18, int(seminar.cert_name_font_size * 0.45)))
-        num_y = seminar.cert_number_pos_y
-        num_color = (71, 85, 105) # Slate gray
-        
-        bbox = draw.textbbox((0, 0), cert_number, font=num_font)
-        text_w = bbox[2] - bbox[0]
-        num_x = _calc_centered_x(img_w, text_w, getattr(seminar, 'cert_number_pos_x', 50))
-        draw.text((num_x, num_y), cert_number, font=num_font, fill=num_color)
+    pdf_bytes = render_certificate_pdf_bytes(
+        seminar,
+        member_name=member_name,
+        member_id=registration.member_id,
+        cert_number=cert_number,
+        verify_url=build_certificate_verify_url(cert_number or registration.member_id),
+    )
+    if pdf_bytes is None:
+        return None
 
-    # 2. Draw Participant Name
-    name_font = _get_font(seminar.cert_font_family, size=seminar.cert_name_font_size)
-    name_color = _hex_to_rgb(seminar.cert_name_color, default=(30, 41, 59))
-    name_y = seminar.cert_name_pos_y
-
-    bbox_name = draw.textbbox((0, 0), member_name, font=name_font)
-    name_w = bbox_name[2] - bbox_name[0]
-    name_x = _calc_centered_x(img_w, name_w, getattr(seminar, 'cert_name_pos_x', 50))
-    draw.text((name_x, name_y), member_name, font=name_font, fill=name_color)
-
-    # 3. Draw NIM (if enabled)
-    if seminar.cert_show_nim and registration.member_id:
-        nim_text = f"NIM / NIDN: {registration.member_id}"
-        nim_font = _get_font('arial.ttf', size=max(20, int(seminar.cert_name_font_size * 0.42)))
-        nim_color = (100, 116, 139) # #64748b
-        nim_y = seminar.cert_nim_pos_y
-
-        bbox_nim = draw.textbbox((0, 0), nim_text, font=nim_font)
-        nim_w = bbox_nim[2] - bbox_nim[0]
-        nim_x = _calc_centered_x(img_w, nim_w, getattr(seminar, 'cert_nim_pos_x', 50))
-        draw.text((nim_x, nim_y), nim_text, font=nim_font, fill=nim_color)
-
-    # 4. Convert Canvas to PDF
-    pdf_io = io.BytesIO()
-    img.save(pdf_io, format='PDF', resolution=300.0)
-    pdf_bytes = pdf_io.getvalue()
-
-    # Save to model
-    safe_title = "".join(c for c in seminar.title if c.isalnum() or c in (' ', '_', '-')).strip()[:30]
     filename = f"Sertifikat_{registration.member_id}_{registration.seminar_id}.pdf"
-    
     registration.certificate_pdf.save(filename, ContentFile(pdf_bytes), save=True)
     return pdf_bytes
 
 
-def send_certificate_email(registration, member_name=None, target_email=None):
+def send_certificate_email(registration, member_name=None, target_email=None, connection=None):
     """
     Dispatches the email with the generated PDF e-certificate attached
     using primary email resolved from Koha (or non-dummy fallback).
@@ -307,6 +354,7 @@ def send_certificate_email(registration, member_name=None, target_email=None):
             body=body,
             from_email=from_email,
             to=[target_email],
+            connection=connection,
         )
 
         # Attach PDF
@@ -329,8 +377,14 @@ def send_certificate_email(registration, member_name=None, target_email=None):
         return False
 
 
-def send_seminar_certificates_batch(seminar, registrations_queryset=None, only_unsent=True):
-    """Send PDF certificates to attended participants, matched by NIM against Koha primary email."""
+def send_seminar_certificates_batch(
+    seminar,
+    registrations_queryset=None,
+    only_unsent=True,
+    progress_callback=None,
+    should_cancel=None,
+):
+    """Send PDF certificates to attended participants, matched by NIM against Koha/manual email."""
     if not seminar.cert_template:
         return {
             'no_template': True,
@@ -338,26 +392,62 @@ def send_seminar_certificates_batch(seminar, registrations_queryset=None, only_u
             'already_sent': 0,
             'skipped_no_email': [],
             'failed': [],
+            'cancelled': False,
+            'total': 0,
         }
 
     qs = registrations_queryset if registrations_queryset is not None else seminar.registrations.all()
     attended_qs = qs.filter(status='attended')
     already_sent = attended_qs.filter(certificate_sent_at__isnull=False).count() if only_unsent else 0
     target_qs = attended_qs.filter(certificate_sent_at__isnull=True) if only_unsent else attended_qs
+    targets = list(target_qs)
+    total = len(targets)
 
     sent = 0
     skipped_no_email = []
     failed = []
+    cancelled = False
 
-    for reg in target_qs:
-        resolved_name, target_email = _resolve_participant_contact(reg)
-        if not target_email:
-            skipped_no_email.append(reg.member_id)
-            continue
-        if send_certificate_email(reg, member_name=resolved_name, target_email=target_email):
-            sent += 1
-        else:
-            failed.append(reg.member_id)
+    if progress_callback:
+        progress_callback(processed=0, total=total, current_nim='', sent=0, skipped_no_email=[], failed=[])
+
+    mail_conn = None
+    try:
+        if targets:
+            try:
+                mail_conn = get_connection(fail_silently=False)
+                mail_conn.open()
+            except Exception:
+                mail_conn = None
+
+        for idx, reg in enumerate(targets, 1):
+            if should_cancel and should_cancel():
+                cancelled = True
+                break
+
+            resolved_name, target_email = _resolve_participant_contact(reg)
+            if not target_email:
+                skipped_no_email.append(reg.member_id)
+            elif send_certificate_email(reg, member_name=resolved_name, target_email=target_email, connection=mail_conn):
+                sent += 1
+            else:
+                failed.append(reg.member_id)
+
+            if progress_callback:
+                progress_callback(
+                    processed=idx,
+                    total=total,
+                    current_nim=reg.member_id,
+                    sent=sent,
+                    skipped_no_email=skipped_no_email,
+                    failed=failed,
+                )
+    finally:
+        if mail_conn is not None:
+            try:
+                mail_conn.close()
+            except Exception:
+                pass
 
     return {
         'no_template': False,
@@ -365,4 +455,137 @@ def send_seminar_certificates_batch(seminar, registrations_queryset=None, only_u
         'already_sent': already_sent,
         'skipped_no_email': skipped_no_email,
         'failed': failed,
+        'cancelled': cancelled,
+        'total': total,
+    }
+
+
+def build_seminar_ics_payload(seminar, portal_url=None):
+    """Build an RFC 5545 iCalendar (.ics) string for a Seminar instance."""
+    from datetime import timedelta, timezone as dt_timezone
+
+    def _ics_escape(val):
+        return (
+            str(val or '')
+            .replace('\\', '\\\\')
+            .replace(';', '\\;')
+            .replace(',', '\\,')
+            .replace('\r\n', '\\n')
+            .replace('\n', '\\n')
+        )
+
+    dt_start = seminar.date.astimezone(dt_timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    dt_end = (seminar.date + timedelta(hours=2)).astimezone(dt_timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    dt_stamp = timezone.now().astimezone(dt_timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    loc = seminar.location or 'Ruang Seminar Perpustakaan UMS'
+    desc_parts = [f"Narasumber: {seminar.speaker}"]
+    if seminar.description:
+        desc_parts.append(seminar.description.strip())
+    if portal_url:
+        desc_parts.append(f"Portal Seminar: {portal_url}")
+    description = '\n\n'.join(desc_parts)
+
+    lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//UMSLibrary//LibraryRank Seminar//ID',
+        'CALSCALE:GREGORIAN',
+        'BEGIN:VEVENT',
+        f'UID:seminar-{seminar.id}@libraryrank.ums.ac.id',
+        f'DTSTAMP:{dt_stamp}',
+        f'DTSTART:{dt_start}',
+        f'DTEND:{dt_end}',
+        f'SUMMARY:{_ics_escape(seminar.title)}',
+        f'LOCATION:{_ics_escape(loc)}',
+        f'DESCRIPTION:{_ics_escape(description)}',
+        'END:VEVENT',
+        'END:VCALENDAR',
+    ]
+    return '\r\n'.join(lines) + '\r\n'
+
+
+def send_seminar_broadcast_batch(
+    seminar,
+    registrations_queryset,
+    subject,
+    message_body,
+    attach_ics=False,
+    portal_url=None,
+    progress_callback=None,
+    should_cancel=None,
+):
+    """Send reminder/broadcast emails to selected seminar registrations with progress & cancel support."""
+    targets = list(registrations_queryset)
+    total = len(targets)
+    sent = 0
+    skipped_no_email = []
+    failed = []
+    cancelled = False
+
+    if progress_callback:
+        progress_callback(processed=0, total=total, current_nim='', sent=0, skipped_no_email=[], failed=[])
+
+    ics_payload = build_seminar_ics_payload(seminar, portal_url=portal_url) if attach_ics else None
+    from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@ums.ac.id') or 'noreply@ums.ac.id'
+
+    mail_conn = None
+    try:
+        if targets:
+            try:
+                mail_conn = get_connection(fail_silently=False)
+                mail_conn.open()
+            except Exception:
+                mail_conn = None
+
+        for idx, reg in enumerate(targets, 1):
+            if should_cancel and should_cancel():
+                cancelled = True
+                break
+
+            resolved_name, target_email = _resolve_participant_contact(reg)
+            if not target_email:
+                skipped_no_email.append(reg.member_id)
+            else:
+                try:
+                    personalized = (
+                        f"Halo {resolved_name or reg.member_id},\n\n"
+                        f"{message_body.strip()}\n"
+                    )
+                    msg = EmailMessage(
+                        subject=subject,
+                        body=personalized,
+                        from_email=from_email,
+                        to=[target_email],
+                        connection=mail_conn,
+                    )
+                    if ics_payload:
+                        msg.attach(f"seminar-{seminar.id}.ics", ics_payload.encode('utf-8'), 'text/calendar; method=PUBLISH')
+                    msg.send(fail_silently=False)
+                    sent += 1
+                except Exception as exc:
+                    logger.error("Broadcast email failed for %s (%s): %s", reg.member_id, target_email, exc)
+                    failed.append(reg.member_id)
+
+            if progress_callback:
+                progress_callback(
+                    processed=idx,
+                    total=total,
+                    current_nim=reg.member_id,
+                    sent=sent,
+                    skipped_no_email=skipped_no_email,
+                    failed=failed,
+                )
+    finally:
+        if mail_conn is not None:
+            try:
+                mail_conn.close()
+            except Exception:
+                pass
+
+    return {
+        'total': total,
+        'sent': sent,
+        'skipped_no_email': skipped_no_email,
+        'failed': failed,
+        'cancelled': cancelled,
     }

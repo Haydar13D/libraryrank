@@ -247,6 +247,9 @@ function renderSeminarsSlide(seminars) {
     const descHtml = sem.description
       ? `<div class="seminar-kiosk-desc">${escapeKioskHtml(sem.description.split(/\s+/).slice(0, 22).join(' '))}</div>`
       : '';
+    const quotaRow = Number(sem.max_participants || 0) > 0
+      ? `<div class="meta-row"><span>${sem.is_full ? `Kuota Penuh (${sem.max_participants} peserta)` : `Sisa Kuota: ${sem.remaining_quota} / ${sem.max_participants}`}</span></div>`
+      : '';
     return `
       <div class="seminar-kiosk-card">
         <div>
@@ -262,6 +265,7 @@ function renderSeminarsSlide(seminars) {
         <div class="seminar-kiosk-meta">
           <div class="meta-row"><span>${escapeKioskHtml(sem.date_label)} &bull; ${escapeKioskHtml(sem.time_label)}</span></div>
           <div class="meta-row"><span>Pendaftaran: ${escapeKioskHtml(sem.reg_window)}</span></div>
+          ${quotaRow}
         </div>
       </div>`;
   }).join('');

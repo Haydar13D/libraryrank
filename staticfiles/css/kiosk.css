@@ -359,6 +359,7 @@ h1, h2, h3, h4, h5, h6,
   width: 80px;
   height: 80px;
   border-radius: 50%;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -368,6 +369,21 @@ h1, h2, h3, h4, h5, h6,
   background: #1e293b;
   border: 4px solid var(--accent-silver);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.runner-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-card);
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
 .podium-spot.rank-1 .podium-avatar {
@@ -1087,4 +1103,49 @@ h1, h2, h3, h4, h5, h6,
 
 [data-theme="light"] .kiosk-dot {
   background: rgba(0, 0, 0, 0.15);
+}
+
+[data-theme="light"] .kiosk-brand h1 {
+  color: #0f172a;
+}
+
+.kiosk-qr-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-highlight);
+  background: rgba(28, 189, 179, 0.06);
+}
+
+.kiosk-qr-box {
+  flex-shrink: 0;
+  width: 84px;
+  height: 84px;
+  padding: 5px;
+  background: #ffffff;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kiosk-qr-box svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.kiosk-qr-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.kiosk-qr-url {
+  font-size: 0.72rem;
+  color: var(--accent-green);
+  word-break: break-all;
 }

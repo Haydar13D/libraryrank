@@ -7,11 +7,11 @@ from django.views.static import serve as static_serve
 from datetime import date, timedelta, datetime
 import json
 import hashlib
-from .models import Member, Reward, PointTransaction, RedemptionClaim, Seminar, SeminarRegistration, LeaderboardConfig, LevelTier
-from .koha_utils import get_live_members, get_live_member_detail, get_live_faculties_stats, get_live_books_stats, get_live_daily_visits, get_patron_category
+from .models import Member, Reward, PointPolicy, PointTransaction, RedemptionClaim, Seminar, SeminarRegistration, LeaderboardConfig, LevelTier
+from .koha_utils import get_live_members, get_live_member_detail, get_live_faculties_stats, get_live_books_stats, get_live_daily_visits, get_patron_category, _find_cached_live_member
 from .exports import export_excel_response, export_pdf_response
 from django.db import connections
-from django.db.models import Sum
+from django.db.models import Q, Sum
 
 def get_date_range(request):
     today = date.today()
@@ -86,9 +86,15 @@ def api_overview(request):
     # Keep global stats overall by querying all members in this range
     all_live_members = get_live_members(date_from, date_to)
     
-    # Filter for leaderboard & nominations if there is a query q
+    # Filter for leaderboard & nominations in memory first when full list is already loaded
     if q:
-        live_members = get_live_members(date_from, date_to, search_q=q)
+        q_low = q.lower()
+        live_members = [
+            m for m in all_live_members
+            if q_low in (m.get('name') or '').lower() or q_low in (m.get('id') or '').lower()
+        ]
+        if not live_members:
+            live_members = get_live_members(date_from, date_to, search_q=q)
     else:
         live_members = all_live_members
         
@@ -109,7 +115,7 @@ def api_overview(request):
     # Get real daily visits for the chart
     daily_visits = get_live_daily_visits(date_from, date_to, live_members, is_filtered=bool(q))
 
-    return JsonResponse({
+    payload = {
         'leaderboard': leaderboard,
         'nominations': nominations,
         'daily_visits': daily_visits,
@@ -119,7 +125,10 @@ def api_overview(request):
             'active_members': active_members_count,
             'total_faculties': total_faculties
         }
-    })
+    }
+    if request.GET.get('include_kiosk') == '1':
+        payload['kiosk'] = _build_kiosk_live_payload()
+    return JsonResponse(payload)
 
 @cache_page_server_only(60 * 10)
 def api_role_leaderboard(request, role):
@@ -273,11 +282,15 @@ def get_member_total_points(cardnumber):
     """Mengembalikan saldo poin yang siap ditukarkan (Available XP / Net Poin)."""
     today = date.today()
     first = LeaderboardConfig.get_active_wallet_reset_date()
-    
+    card_clean = str(cardnumber).strip().upper()
+
+    cached_member = _find_cached_live_member(first, today, card_clean)
+    if cached_member is not None:
+        return cached_member.get('available_p', cached_member['total_p'])
+
     from .koha_utils import get_live_members
     members = get_live_members(first, today, search_q=cardnumber)
     if members:
-        card_clean = str(cardnumber).strip().upper()
         for m in members:
             if m['id'].strip().upper() == card_clean:
                 return m.get('available_p', m['total_p'])
@@ -463,7 +476,7 @@ def api_redeem_submit(request):
             wallet_from = LeaderboardConfig.get_active_wallet_reset_date()
             today = date.today()
             show_librarians = config.show_librarians_in_leaderboard
-            for q_val in {locked_member.member_id, locked_member.member_id.strip().upper()}:
+            for q_val in {locked_member.member_id, locked_member.member_id.strip().upper(), ''}:
                 lm_key = "lm_" + hashlib.md5(
                     f"{wallet_from}|{today}|{q_val}|{show_librarians}|{config.excluded_cardnumbers}".encode()
                 ).hexdigest()
@@ -1137,12 +1150,95 @@ def api_claim_seminar_attendance(request):
         return JsonResponse({'success': False, 'error': f"Gagal mengklaim kehadiran: {str(e)}"}, status=500)
 
 
+def _get_kiosk_point_policies():
+    """Return active XP values from PointPolicy with safe defaults."""
+    policies = {
+        p.action_type: p.points
+        for p in PointPolicy.objects.filter(is_active=True, action_type__in=['visit', 'borrow', 'seminar', 'seminar_attend'])
+    }
+    return {
+        'visit_xp': policies.get('visit', 2),
+        'borrow_xp': policies.get('borrow', 5),
+        'seminar_xp': policies.get('seminar_attend', policies.get('seminar', 15)),
+    }
+
+
+def _get_kiosk_active_seminars():
+    """Return upcoming or still-open seminars ordered soonest first."""
+    now = timezone.now()
+    return list(
+        Seminar.objects.filter(Q(registration_close__gte=now) | Q(date__gte=now))
+        .order_by('date')[:6]
+    )
+
+
+def _build_kiosk_live_payload():
+    """Serialize active/upcoming seminars and dynamic PointPolicy for Kiosk polling."""
+    now = timezone.now()
+    seminars_data = []
+    for sem in _get_kiosk_active_seminars():
+        if now < sem.registration_open:
+            reg_status = 'Segera Dibuka'
+            reg_state = 'upcoming'
+        elif now <= sem.registration_close:
+            reg_status = 'Pendaftaran Dibuka'
+            reg_state = 'open'
+        else:
+            reg_status = 'Berlangsung'
+            reg_state = 'closed'
+
+        seminars_data.append({
+            'id': sem.id,
+            'title': sem.title,
+            'category_display': sem.get_category_display(),
+            'event_mode_display': sem.get_event_mode_display() if hasattr(sem, 'get_event_mode_display') else 'Tatap Muka',
+            'location': sem.location or 'Ruang Seminar Perpustakaan UMS',
+            'speaker': sem.speaker,
+            'description': sem.description,
+            'image_url': sem.image.url if sem.image else None,
+            'points_attend': sem.points_attend,
+            'date_label': timezone.localtime(sem.date).strftime('%d %b %Y'),
+            'time_label': timezone.localtime(sem.date).strftime('%H:%M WIB'),
+            'reg_window': f"{timezone.localtime(sem.registration_open).strftime('%d %b')} - {timezone.localtime(sem.registration_close).strftime('%d %b %Y')}",
+            'reg_status': reg_status,
+            'reg_state': reg_state,
+        })
+    return {
+        'seminars': seminars_data,
+        'policies': _get_kiosk_point_policies(),
+    }
+
+
+def _generate_qr_svg(target_url, size=104):
+    """Render a compact inline SVG QR code using ReportLab without external dependencies."""
+    try:
+        from reportlab.graphics import renderSVG
+        from reportlab.graphics.barcode import qr
+        from reportlab.graphics.shapes import Drawing
+
+        drawing = Drawing(size, size)
+        drawing.add(qr.QrCodeWidget(target_url, barWidth=size, barHeight=size))
+        svg_str = renderSVG.drawToString(drawing)
+        if '<?xml' in svg_str:
+            svg_str = svg_str.split('?>', 1)[-1].strip()
+        return svg_str
+    except Exception:
+        return ''
+
+
 def kiosk_view(request):
     date_from, date_to = get_date_range(request)
-    seminars = Seminar.objects.all().order_by('-date')[:6]
+    seminars = _get_kiosk_active_seminars()
+    policies = _get_kiosk_point_policies()
+    seminar_portal_url = request.build_absolute_uri('/seminar/')
     return render(request, 'leaderboard/kiosk.html', {
         'date_from': date_from.isoformat(),
         'date_to': date_to.isoformat(),
         'seminars': seminars,
+        'visit_xp': policies['visit_xp'],
+        'borrow_xp': policies['borrow_xp'],
+        'seminar_xp': policies['seminar_xp'],
+        'kiosk_qr_svg': _generate_qr_svg(seminar_portal_url, size=104),
+        'kiosk_portal_url': seminar_portal_url,
     })
 

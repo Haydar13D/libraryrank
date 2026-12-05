@@ -9,7 +9,7 @@ const KIOSK_CONFIG = {
 };
 
 let currentSlideIdx = 0;
-let totalSlides = 4;
+let totalSlides = 3;
 let slideTimer = null;
 let progressTimer = null;
 let progressVal = 0;
@@ -142,11 +142,11 @@ function prevSlide() {
 
 function togglePause() {
   isPaused = !isPaused;
-  const badge = document.querySelector('.kiosk-live-badge');
+  const badge = document.getElementById('kioskLiveBadge') || document.querySelector('.kiosk-live-badge');
   if (badge) {
     badge.innerHTML = isPaused
       ? '<svg class="svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg> PAUSED'
-      : '<span class="live-dot"></span>';
+      : '<span class="live-dot"></span> LIVE';
   }
 }
 
@@ -203,30 +203,77 @@ async function fetchKioskData() {
     const params = new URLSearchParams();
     if (dFrom) params.append('date_from', dFrom);
     if (dTo) params.append('date_to', dTo);
-    const qs = params.toString() ? `?${params.toString()}` : '';
+    params.append('include_kiosk', '1');
+    const qs = `?${params.toString()}`;
 
-    const [overviewRes, facultiesRes] = await Promise.all([
-      fetch(`/api/overview/${qs}`),
-      fetch(`/api/faculties/${qs}`)
-    ]);
-    
+    const overviewRes = await fetch(`/api/overview/${qs}`);
     if (!overviewRes.ok) throw new Error('Failed to fetch overview');
     const data = await overviewRes.json();
-    
-    let faculties = [];
-    if (facultiesRes.ok) {
-      try {
-        const facData = await facultiesRes.json();
-        faculties = facData.faculties || [];
-      } catch (e) {}
-    }
 
     renderLeaderboardSlide(data.leaderboard || []);
-    renderFacultiesSlide(faculties.length > 0 ? faculties : (data.faculties || []));
-    renderStatsSlide(data, faculties);
+    if (data.kiosk) {
+      renderSeminarsSlide(data.kiosk.seminars || []);
+      renderPointPolicies(data.kiosk.policies || {});
+    }
+    renderStatsSlide(data);
   } catch (err) {
     console.error('Error fetching kiosk data:', err);
   }
+}
+
+function escapeKioskHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, (m) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]
+  ));
+}
+
+function renderSeminarsSlide(seminars) {
+  const grid = document.getElementById('kioskSeminarGrid');
+  if (!grid) return;
+
+  if (!seminars || !seminars.length) {
+    grid.innerHTML = `
+      <div class="seminar-kiosk-card" style="grid-column: 1 / -1; align-items:center; justify-content:center; text-align:center;">
+        <h3 style="color:var(--text-primary); font-size:1.2rem;">Belum Ada Seminar Mendatang</h3>
+        <p style="color:var(--text-secondary); margin-top:4px;">Nantikan jadwal seminar &amp; workshop literasi menarik berikutnya di Perpustakaan UMS.</p>
+      </div>`;
+    return;
+  }
+
+  grid.innerHTML = seminars.map((sem) => {
+    const posterHtml = sem.image_url
+      ? `<div class="seminar-kiosk-poster"><img src="${escapeKioskHtml(sem.image_url)}" alt="${escapeKioskHtml(sem.title)}" loading="lazy"></div>`
+      : '';
+    const descHtml = sem.description
+      ? `<div class="seminar-kiosk-desc">${escapeKioskHtml(sem.description.split(/\s+/).slice(0, 22).join(' '))}</div>`
+      : '';
+    return `
+      <div class="seminar-kiosk-card">
+        <div>
+          <div class="seminar-kiosk-top">
+            <span class="seminar-type-tag">${escapeKioskHtml((sem.category_display || 'SEMINAR').toUpperCase())}</span>
+            <span class="seminar-xp-pill">+${Number(sem.points_attend || 0)} XP &middot; ${escapeKioskHtml(sem.reg_status || '')}</span>
+          </div>
+          ${posterHtml}
+          <div class="seminar-kiosk-title">${escapeKioskHtml(sem.title)}</div>
+          <div class="seminar-kiosk-speaker"><span>${escapeKioskHtml(sem.speaker)}</span></div>
+          ${descHtml}
+        </div>
+        <div class="seminar-kiosk-meta">
+          <div class="meta-row"><span>${escapeKioskHtml(sem.date_label)} &bull; ${escapeKioskHtml(sem.time_label)}</span></div>
+          <div class="meta-row"><span>Pendaftaran: ${escapeKioskHtml(sem.reg_window)}</span></div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderPointPolicies(policies) {
+  const vEl = document.getElementById('policyVisitXp');
+  const bEl = document.getElementById('policyBorrowXp');
+  const sEl = document.getElementById('policySeminarXp');
+  if (vEl && policies.visit_xp !== undefined) vEl.textContent = `+${policies.visit_xp} XP`;
+  if (bEl && policies.borrow_xp !== undefined) bEl.textContent = `+${policies.borrow_xp} XP`;
+  if (sEl && policies.seminar_xp !== undefined) sEl.textContent = `+${policies.seminar_xp} XP`;
 }
 
 function getAvatarColor(rank) {
@@ -244,6 +291,13 @@ function getInitials(name) {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
+function renderKioskAvatar(name, id, initials, fontSize = '1.8rem') {
+  const seed = encodeURIComponent(name || id || '');
+  const alt = escapeKioskHtml(name || id || '');
+  const safeInitials = escapeKioskHtml(initials || getInitials(name));
+  return `<img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${seed}" alt="${alt}" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.outerHTML='<span style=&quot;font-size:${fontSize}; font-weight:800;&quot;>${safeInitials}</span>';">`;
+}
+
 function renderLeaderboardSlide(members) {
   if (!members || members.length === 0) return;
 
@@ -256,21 +310,21 @@ function renderLeaderboardSlide(members) {
     document.getElementById('podiumName1').textContent = rank1.name || rank1.id;
     document.getElementById('podiumSub1').textContent = rank1.faculty ? `${rank1.faculty} • ${rank1.id}` : (rank1.id || '');
     document.getElementById('podiumXp1').textContent = `${(rank1.visits || 0).toLocaleString('id-ID')} XP`;
-    document.getElementById('podiumAvatar1').textContent = getInitials(rank1.name);
+    document.getElementById('podiumAvatar1').innerHTML = renderKioskAvatar(rank1.name, rank1.id, rank1.initials, '2.2rem');
   }
 
   if (rank2) {
     document.getElementById('podiumName2').textContent = rank2.name || rank2.id;
     document.getElementById('podiumSub2').textContent = rank2.faculty ? `${rank2.faculty} • ${rank2.id}` : (rank2.id || '');
     document.getElementById('podiumXp2').textContent = `${(rank2.visits || 0).toLocaleString('id-ID')} XP`;
-    document.getElementById('podiumAvatar2').textContent = getInitials(rank2.name);
+    document.getElementById('podiumAvatar2').innerHTML = renderKioskAvatar(rank2.name, rank2.id, rank2.initials, '1.8rem');
   }
 
   if (rank3) {
     document.getElementById('podiumName3').textContent = rank3.name || rank3.id;
     document.getElementById('podiumSub3').textContent = rank3.faculty ? `${rank3.faculty} • ${rank3.id}` : (rank3.id || '');
     document.getElementById('podiumXp3').textContent = `${(rank3.visits || 0).toLocaleString('id-ID')} XP`;
-    document.getElementById('podiumAvatar3').textContent = getInitials(rank3.name);
+    document.getElementById('podiumAvatar3').innerHTML = renderKioskAvatar(rank3.name, rank3.id, rank3.initials, '1.8rem');
   }
 
   // Runners up (Rank 4 to 10)
@@ -286,14 +340,15 @@ function renderLeaderboardSlide(members) {
       card.innerHTML = `
         <div class="runner-left">
           <div class="runner-rank">#${rankNum}</div>
+          <div class="runner-avatar">${renderKioskAvatar(m.name, m.id, m.initials, '0.78rem')}</div>
           <div class="runner-name-group">
-            <div class="runner-name" title="${m.name}">${m.name}</div>
-            <div class="runner-faculty">${subInfo}</div>
+            <div class="runner-name" title="${escapeKioskHtml(m.name)}">${escapeKioskHtml(m.name)}</div>
+            <div class="runner-faculty">${escapeKioskHtml(subInfo)}</div>
           </div>
         </div>
         <div class="runner-right">
           <div class="runner-xp">${(m.visits || 0).toLocaleString('id-ID')} XP</div>
-          <div class="runner-level">${m.level ? m.level.name : 'Reader'}</div>
+          <div class="runner-level">${escapeKioskHtml(m.level ? m.level.name : 'Reader')}</div>
         </div>
       `;
       runnersList.appendChild(card);
@@ -301,78 +356,27 @@ function renderLeaderboardSlide(members) {
   }
 }
 
-function renderFacultiesSlide(faculties) {
-  const container = document.getElementById('facultyGrid');
-  if (!container || !faculties || faculties.length === 0) return;
-
-  // Sort by points or visits descending
-  const sorted = [...faculties].sort((a, b) => (b.points || b.visits || 0) - (a.points || a.visits || 0)).slice(0, 6);
-
-  container.innerHTML = '';
-  sorted.forEach((fac, idx) => {
-    const isTop = idx === 0;
-    const card = document.createElement('div');
-    card.className = `faculty-kiosk-card ${isTop ? 'top-rank' : ''}`;
-
-    const color = fac.color || '#1cbdb3';
-    const totalXP = (fac.points || fac.visits || 0).toLocaleString('id-ID');
-    const students = fac.student_count || fac.members_count || '-';
-
-    card.innerHTML = `
-      <div>
-        <div class="faculty-kiosk-header">
-          <div class="faculty-kiosk-badge" style="background-color: ${color};">
-            ${fac.code ? fac.code.substring(0, 3) : 'FK'}
-          </div>
-          <div class="faculty-kiosk-rank">#${idx + 1}</div>
-        </div>
-        <div class="faculty-kiosk-name">${fac.name}</div>
-      </div>
-      <div class="faculty-kiosk-stats">
-        <div class="faculty-stat-item">
-          <p>Total Kontribusi</p>
-          <h4 class="xp-val">${totalXP} XP</h4>
-        </div>
-        <div class="faculty-stat-item">
-          <p>Anggota Aktif</p>
-          <h4>${students} Mahasiswa</h4>
-        </div>
-      </div>
-    `;
-    container.appendChild(card);
-  });
-}
-
-function renderStatsSlide(data, faculties = []) {
-  // Counters from nested data.stats or root
+function renderStatsSlide(data) {
   const stats = data.stats || {};
   const totalVisits = stats.total_visitors !== undefined ? stats.total_visitors : (data.total_visits || 0);
   const totalBorrows = stats.total_books !== undefined ? stats.total_books : (data.total_borrows || 0);
   const activeMembers = stats.active_members !== undefined ? stats.active_members : (data.active_members || (data.leaderboard ? data.leaderboard.length : 0));
-  
-  let topFacultyName = '-';
-  if (data.top_faculty && data.top_faculty.name) {
-    topFacultyName = data.top_faculty.name;
-  } else if (faculties && faculties.length > 0) {
-    const sortedFac = [...faculties].sort((a, b) => (b.points || b.visits || b.visitors || 0) - (a.points || a.visits || a.visitors || 0));
-    topFacultyName = sortedFac[0].name;
-  }
 
   const elV = document.getElementById('statVisits');
   const elB = document.getElementById('statBorrows');
   const elM = document.getElementById('statMembers');
-  const elF = document.getElementById('statTopFaculty');
 
   if (elV) elV.textContent = Number(totalVisits).toLocaleString('id-ID');
   if (elB) elB.textContent = Number(totalBorrows).toLocaleString('id-ID');
   if (elM) elM.textContent = Number(activeMembers).toLocaleString('id-ID');
-  if (elF) elF.textContent = topFacultyName;
 
-  // Render Daily Visits Chart
+  // Render Daily Visits Chart (Senin - Minggu matching get_live_daily_visits)
   const canvas = document.getElementById('kioskDailyChart');
   if (canvas && window.Chart) {
-    const dailyData = data.daily_visits || [340, 420, 510, 480, 590, 210, 80];
-    const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+    const dailyData = Array.isArray(data.daily_visits) && data.daily_visits.length === 7
+      ? data.daily_visits
+      : [0, 0, 0, 0, 0, 0, 0];
+    const days = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
     if (dailyChartInstance) {
       dailyChartInstance.data.datasets[0].data = dailyData;

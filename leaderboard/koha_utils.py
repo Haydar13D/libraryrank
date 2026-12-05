@@ -137,13 +137,74 @@ def _get_koha_auth_maps():
     except Exception:
         return {}
 
+def _fetch_active_koha_rows(cursor, date_from, date_to_plus_1, satellite_visits):
+    """Fetch only Koha patrons who had visits/borrows in the period via indexed queries."""
+    cursor.execute(
+        """
+        SELECT
+            borrowernumber,
+            COUNT(DISTINCT CASE WHEN type IN ('issue', 'localuse', 'return') THEN DATE(datetime) END) AS visit_count,
+            SUM(CASE WHEN type = 'issue' THEN 1 ELSE 0 END) AS borrow_count
+        FROM statistics
+        WHERE datetime >= %s AND datetime < %s
+          AND type IN ('issue', 'localuse', 'return')
+          AND borrowernumber IS NOT NULL
+        GROUP BY borrowernumber
+        """,
+        [date_from, date_to_plus_1],
+    )
+    stat_map = {}
+    for row in cursor.fetchall():
+        if len(row) >= 3:
+            stat_map[row[0]] = (row[1] or 0, row[2] or 0)
+
+    active_bnums = list(stat_map.keys())
+    sat_cards = [c for c in satellite_visits.keys() if c]
+    if not active_bnums and not sat_cards:
+        return []
+
+    base_sql = (
+        "SELECT b.borrowernumber, b.cardnumber, b.firstname, b.surname, b.categorycode, "
+        "b.branchcode, b.dateenrolled, ap.attribute, au.attribute, af.attribute "
+        "FROM borrowers b "
+        "LEFT JOIN borrower_attributes ap ON b.borrowernumber = ap.borrowernumber AND ap.code = 'PRODI' "
+        "LEFT JOIN borrower_attributes au ON b.borrowernumber = au.borrowernumber AND au.code = 'UNIT' "
+        "LEFT JOIN borrower_attributes af ON b.borrowernumber = af.borrowernumber AND af.code = 'FAKULTAS' "
+        "WHERE "
+    )
+
+    patron_rows = {}
+    chunk_size = 1000
+    for idx in range(0, len(active_bnums), chunk_size):
+        chunk = active_bnums[idx:idx + chunk_size]
+        ph = ','.join(['%s'] * len(chunk))
+        cursor.execute(base_sql + f"b.borrowernumber IN ({ph})", chunk)
+        for r in cursor.fetchall():
+            patron_rows[r[0]] = r
+
+    seen_cards = {str(r[1]).strip().upper() for r in patron_rows.values() if r[1]}
+    rem_cards = [c for c in sat_cards if c not in seen_cards]
+    for idx in range(0, len(rem_cards), chunk_size):
+        chunk = rem_cards[idx:idx + chunk_size]
+        ph = ','.join(['%s'] * len(chunk))
+        cursor.execute(base_sql + f"b.cardnumber IN ({ph})", chunk)
+        for r in cursor.fetchall():
+            patron_rows[r[0]] = r
+
+    rows = []
+    for bnum, r in patron_rows.items():
+        v_cnt, b_cnt = stat_map.get(bnum, (0, 0))
+        rows.append((r[0], r[1], r[2], r[3], r[4], r[5], r[6], v_cnt, b_cnt, r[7], r[8], r[9]))
+    return rows
+
+
 def get_live_members(date_from, date_to, search_q=None):
     """
     Executes a direct query to Koha using memory aggregations.
     Visit data is pulled from BOTH:
       1. koha_satellite.visitorhistory  (gate scanner — primary)
       2. koha.statistics                (circulation — secondary/fallback)
-    Hasil di-cache 5 menit agar semua endpoint yang memanggil fungsi ini
+    Hasil di-cache agar semua worker & endpoint yang memanggil fungsi ini
     dalam satu periode tidak membebani database berulang kali.
     """
     # ── Cache layer ──────────────────────────────────────────────────────────
@@ -166,60 +227,60 @@ def get_live_members(date_from, date_to, search_q=None):
 
     # ── Step 2: Ambil data dari Koha ──────────────────────────────────────
     with connections['koha'].cursor() as cursor:
-        params = [date_from, date_to_plus_1, date_from, date_to_plus_1, date_from, date_to_plus_1]
-
-        # We group first internally, then join to borrowers and attributes.
-        sql = """
-        SELECT
-            b.borrowernumber, b.cardnumber, b.firstname, b.surname, b.categorycode, b.branchcode, b.dateenrolled,
-            IFNULL(v.visit_count, 0) as visit_count,
-            IFNULL(i.issue_count, 0) + IFNULL(oi.old_issue_count, 0) as borrow_count,
-            ap.attribute as prodi_attr,
-            au.attribute as unit_attr,
-            af.attribute as fak_attr
-        FROM borrowers b
-        LEFT JOIN borrower_attributes ap ON b.borrowernumber = ap.borrowernumber AND ap.code = 'PRODI'
-        LEFT JOIN borrower_attributes au ON b.borrowernumber = au.borrowernumber AND au.code = 'UNIT'
-        LEFT JOIN borrower_attributes af ON b.borrowernumber = af.borrowernumber AND af.code = 'FAKULTAS'
-        LEFT JOIN (
-            SELECT borrowernumber, COUNT(DISTINCT DATE(datetime)) as visit_count 
-            FROM statistics 
-            WHERE datetime >= %s AND datetime < %s AND type IN ('issue', 'localuse', 'return') 
-            GROUP BY borrowernumber
-        ) v ON b.borrowernumber = v.borrowernumber
-        LEFT JOIN (
-            SELECT borrowernumber, COUNT(*) as issue_count 
-            FROM issues 
-            WHERE issuedate >= %s AND issuedate < %s 
-            GROUP BY borrowernumber
-        ) i ON b.borrowernumber = i.borrowernumber
-        LEFT JOIN (
-            SELECT borrowernumber, COUNT(*) as old_issue_count 
-            FROM old_issues 
-            WHERE issuedate >= %s AND issuedate < %s 
-            GROUP BY borrowernumber
-        ) oi ON b.borrowernumber = oi.borrowernumber
-        """
-
         if search_q:
-            sql += " WHERE b.firstname LIKE %s OR b.surname LIKE %s OR b.cardnumber LIKE %s"
-            qs = f"%{search_q}%"
+            q_clean = str(search_q).strip()
+            params = [date_from, date_to_plus_1, date_from, date_to_plus_1, date_from, date_to_plus_1]
+            sql = """
+            SELECT
+                b.borrowernumber, b.cardnumber, b.firstname, b.surname, b.categorycode, b.branchcode, b.dateenrolled,
+                IFNULL(v.visit_count, 0) as visit_count,
+                IFNULL(i.issue_count, 0) + IFNULL(oi.old_issue_count, 0) as borrow_count,
+                ap.attribute as prodi_attr,
+                au.attribute as unit_attr,
+                af.attribute as fak_attr
+            FROM borrowers b
+            LEFT JOIN borrower_attributes ap ON b.borrowernumber = ap.borrowernumber AND ap.code = 'PRODI'
+            LEFT JOIN borrower_attributes au ON b.borrowernumber = au.borrowernumber AND au.code = 'UNIT'
+            LEFT JOIN borrower_attributes af ON b.borrowernumber = af.borrowernumber AND af.code = 'FAKULTAS'
+            LEFT JOIN (
+                SELECT borrowernumber, COUNT(DISTINCT DATE(datetime)) as visit_count 
+                FROM statistics 
+                WHERE datetime >= %s AND datetime < %s AND type IN ('issue', 'localuse', 'return') 
+                GROUP BY borrowernumber
+            ) v ON b.borrowernumber = v.borrowernumber
+            LEFT JOIN (
+                SELECT borrowernumber, COUNT(*) as issue_count 
+                FROM issues 
+                WHERE issuedate >= %s AND issuedate < %s 
+                GROUP BY borrowernumber
+            ) i ON b.borrowernumber = i.borrowernumber
+            LEFT JOIN (
+                SELECT borrowernumber, COUNT(*) as old_issue_count 
+                FROM old_issues 
+                WHERE issuedate >= %s AND issuedate < %s 
+                GROUP BY borrowernumber
+            ) oi ON b.borrowernumber = oi.borrowernumber
+            WHERE b.firstname LIKE %s OR b.surname LIKE %s OR b.cardnumber LIKE %s
+            """
+            qs = f"%{q_clean}%"
             params.extend([qs, qs, qs])
-
-        cursor.execute(sql, params)
-        rows = cursor.fetchall()
+            cursor.execute(sql, params)
+            rows = cursor.fetchall()
+        else:
+            rows = _fetch_active_koha_rows(cursor, date_from, date_to_plus_1, satellite_visits)
 
     duration = round((time.time() - start_time) * 1000, 2)
     
-    # Try logging DB fetch
-    try:
-        SystemLog.objects.create(
-            action="Koha Live Query (Members)",
-            duration_ms=duration,
-            details=f"Fetched {len(rows)} raw rows from Koha. Date range: {date_from} to {date_to}"
-        )
-    except Exception:
-        pass
+    # Log cold full-table Koha queries (avoid write amplification on every search)
+    if not search_q:
+        try:
+            SystemLog.objects.create(
+                action="Koha Live Query (Members)",
+                duration_ms=duration,
+                details=f"Fetched {len(rows)} active rows from Koha. Date range: {date_from} to {date_to}"
+            )
+        except Exception:
+            pass
 
     members = []
     auth_maps = _get_koha_auth_maps()
@@ -499,16 +560,29 @@ def get_live_members(date_from, date_to, search_q=None):
     cache.set(cache_key, members, 300)
     return members
 
+def _find_cached_live_member(date_from, date_to, card_clean):
+    """Look up a member from the shared full-period lm_* cache before hitting Koha."""
+    config = LeaderboardConfig.get_config()
+    full_key = "lm_" + hashlib.md5(
+        f"{date_from}|{date_to}||{config.show_librarians_in_leaderboard}|{config.excluded_cardnumbers}".encode()
+    ).hexdigest()
+    cached_all = cache.get(full_key)
+    if not cached_all:
+        return None
+    return next((m for m in cached_all if str(m.get('id', '')).strip().upper() == card_clean), None)
+
+
 def get_live_member_detail(cardnumber, date_from, date_to):
     """
     Get full detail + recent checkout history for a specific patron
     """
-    members = get_live_members(date_from, date_to, search_q=cardnumber)
-    if not members:
-        return None
-
     card_clean = str(cardnumber).strip().upper()
-    matched = next((m for m in members if str(m['id']).strip().upper() == card_clean), members[0])
+    matched = _find_cached_live_member(date_from, date_to, card_clean)
+    if not matched:
+        members = get_live_members(date_from, date_to, search_q=cardnumber)
+        if not members:
+            return None
+        matched = next((m for m in members if str(m['id']).strip().upper() == card_clean), members[0])
     member = dict(matched)
 
     config = LeaderboardConfig.get_config()
@@ -516,12 +590,15 @@ def get_live_member_detail(cardnumber, date_from, date_to):
     today = datetime.date.today()
 
     if date_from != wallet_from or date_to != today:
-        wallet_members = get_live_members(wallet_from, today, search_q=cardnumber)
-        if wallet_members:
-            wallet_member = next(
-                (m for m in wallet_members if str(m['id']).strip().upper() == card_clean),
-                wallet_members[0],
-            )
+        wallet_member = _find_cached_live_member(wallet_from, today, card_clean)
+        if not wallet_member:
+            wallet_members = get_live_members(wallet_from, today, search_q=cardnumber)
+            if wallet_members:
+                wallet_member = next(
+                    (m for m in wallet_members if str(m['id']).strip().upper() == card_clean),
+                    wallet_members[0],
+                )
+        if wallet_member:
             member['available_p'] = wallet_member['available_p']
             member['redeemed_p'] = wallet_member['redeemed_p']
 

@@ -4,6 +4,8 @@ Main DB  : MySQL / MariaDB  (LibraryRank app tables)
 Koha DB  : MySQL / MariaDB  (Koha ILS — read-only, same server different database)
 SSO      : CAS (university single sign-on)
 """
+import os
+import tempfile
 from pathlib import Path
 import environ
 
@@ -204,16 +206,16 @@ KOHA_BRANCH_FACULTY_MAP = {
 
 # ─────────────────────────────────────────────────────────────
 # CACHING
-# Menggunakan LocMemCache (in-memory, built-in, tanpa instalasi)
-# untuk menyimpan hasil query Koha sementara (5-10 menit).
-# Jika di masa depan ada Redis, ganti BACKEND ke:
-#   'django.core.cache.backends.redis.RedisCache'
-# dan tambahkan LOCATION: 'redis://127.0.0.1:6379/1'
+# FileBasedCache agar seluruh worker Gunicorn berbagi cache yang sama
+# untuk hasil query Koha & agregasi leaderboard (5-10 menit).
 # ─────────────────────────────────────────────────────────────
 CACHES = {
     'default': {
-        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-        'LOCATION': 'libraryrank-cache',
+        'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+        'LOCATION': os.path.join(tempfile.gettempdir(), 'libraryrank_cache'),
+        'OPTIONS': {
+            'MAX_ENTRIES': 5000,
+        },
     }
 }
 

@@ -21,7 +21,22 @@ function openMemberProfile(memberId, role) {
   });
 }
 
+function setListLoading(containerIds) {
+  const skeletonHtml = `
+    <div style="display:flex; flex-direction:column; gap:10px; padding:12px 4px;">
+      <div class="lb-skeleton" style="height:44px; border-radius:10px;"></div>
+      <div class="lb-skeleton" style="height:44px; border-radius:10px; opacity:0.8;"></div>
+      <div class="lb-skeleton" style="height:44px; border-radius:10px; opacity:0.6;"></div>
+    </div>
+  `;
+  containerIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = skeletonHtml;
+  });
+}
+
 async function fetchOverview(params) {
+  setListLoading(['overviewList']);
   try {
     const res = await fetch(`/api/overview/?${params}`);
     const data = await res.json();
@@ -39,6 +54,12 @@ async function fetchOverview(params) {
 }
 
 async function fetchRole(role, params) {
+  setListLoading([
+    `list-${role}-xp`,
+    `list-${role}-visitors`,
+    `list-${role}-borrowers`,
+    `list-${role}-seminar`,
+  ]);
   try {
     const res = await fetch(`/api/pemustaka-teraktif/?role=${role}&${params}`);
     const data = await res.json();

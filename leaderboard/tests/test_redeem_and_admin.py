@@ -1576,3 +1576,84 @@ class SeminarClaimCodeTests(TestCase):
                 reg.certificate_pdf.delete(save=False)
                 sem.cert_template.delete(save=False)
 
+    def test_kiosk_view_and_api_use_dynamic_policies_active_seminars_and_qr(self):
+        cache.clear()
+        PointPolicy.objects.create(action_type='visit', points=3, is_active=True)
+        PointPolicy.objects.create(action_type='borrow', points=7, is_active=True)
+        PointPolicy.objects.create(action_type='seminar_attend', points=20, is_active=True)
+
+        now = timezone.now()
+        past_sem = Seminar.objects.create(
+            title='Seminar Sudah Lewat',
+            speaker='Pembicara Lama',
+            date=now - real_timedelta(days=5),
+            registration_open=now - real_timedelta(days=10),
+            registration_close=now - real_timedelta(days=6),
+        )
+        upcoming_sem = Seminar.objects.create(
+            title='Seminar Mendatang Aktif',
+            speaker='Pembicara Baru',
+            category='workshop',
+            date=now + real_timedelta(days=3),
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=2),
+            points_attend=25,
+        )
+
+        resp = self.client.get('/kiosk/')
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertIn('+3 XP', html)
+        self.assertIn('+7 XP', html)
+        self.assertIn('+20 XP', html)
+        self.assertNotIn('+10 XP', html)
+        self.assertIn(upcoming_sem.title, html)
+        self.assertNotIn(past_sem.title, html)
+        self.assertIn('kioskLiveBadge', html)
+        self.assertIn('<svg', html)
+
+        # Test cached overview with include_kiosk=1 & warm cache lookup in get_live_member_detail
+        from leaderboard.koha_utils import get_live_member_detail, get_live_members
+
+        koha_cursor = MagicMock()
+        koha_cursor._rows = []
+
+        def _koha_exec(sql, params=None):
+            if 'FROM borrowers' in sql and 'GROUP BY' not in sql and 'visit_count' not in sql:
+                koha_cursor._rows = [(10, 'L200230555', 'Nadia', 'Putri', 'STD1', 'CS', None, None, None, None)]
+            elif 'FROM borrowers' in sql:
+                koha_cursor._rows = [(10, 'L200230555', 'Nadia', 'Putri', 'STD1', 'CS', None, 2, 1, None, None, None)]
+            elif 'FROM statistics' in sql:
+                koha_cursor._rows = [(10, 2, 1)]
+            else:
+                koha_cursor._rows = []
+
+        koha_cursor.execute.side_effect = _koha_exec
+        koha_cursor.fetchall.side_effect = lambda: list(koha_cursor._rows)
+        koha_conn = MagicMock()
+        koha_conn.cursor.return_value.__enter__.return_value = koha_cursor
+
+        with patch('leaderboard.koha_utils.connections', {'koha': koha_conn}), \
+             patch('leaderboard.koha_utils._get_satellite_visits', return_value={}), \
+             patch('leaderboard.koha_utils.get_live_daily_visits', return_value=[1, 2, 3, 4, 5, 0, 0]):
+            ov_resp = self.client.get('/api/overview/?include_kiosk=1')
+            self.assertEqual(ov_resp.status_code, 200)
+            ov_json = ov_resp.json()
+            self.assertEqual(ov_json['kiosk']['policies']['visit_xp'], 3)
+            self.assertEqual(len(ov_json['kiosk']['seminars']), 1)
+            self.assertEqual(ov_json['kiosk']['seminars'][0]['title'], 'Seminar Mendatang Aktif')
+
+            # Warm caches for both leaderboard and wallet periods -> get_live_member_detail skips full scans
+            today = date.today()
+            first = LeaderboardConfig.get_active_reset_date()
+            wallet_from = LeaderboardConfig.get_active_wallet_reset_date()
+            get_live_members(first, today)
+            if wallet_from != first:
+                get_live_members(wallet_from, today)
+            call_count_before = koha_cursor.execute.call_count
+            detail = get_live_member_detail('L200230555', first, today)
+            self.assertIsNotNone(detail)
+            self.assertEqual(detail['name'], 'Nadia Putri')
+            # Only recent_borrows SQL ran inside get_live_member_detail when caches were warm
+            self.assertEqual(koha_cursor.execute.call_count, call_count_before + 1)
+

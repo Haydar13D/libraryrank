@@ -12,7 +12,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800;900&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/kiosk.css' %}?v=5">
+  <link rel="stylesheet" href="{% static 'css/kiosk.css' %}">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script>
     if (localStorage.getItem('kiosk_theme') === 'light') {
@@ -41,7 +41,7 @@
     <header class="kiosk-header">
       <div class="kiosk-brand">
         <img src="{% static 'img/logo4.png' %}" alt="UMS Library Logo" class="kiosk-logo-img logo-dark">
-        <img src="{% static 'img/UMS Lib Polos (1).png' %}" alt="UMS Library Logo" class="kiosk-logo-img logo-light"
+        <img src="{% static 'img/UMS Lib Polos (1).png' %}" alt="UMS Library Logo" class="  logo-light"
           onerror="this.style.display='none';">
         <div class="">
           <h1>LIBRARYRANK DISPLAY</h1>
@@ -50,6 +50,9 @@
       </div>
 
       <div class="kiosk-header-right">
+        <!-- <div class="kiosk-live-badge" id="kioskLiveBadge">
+          <span class="live-dot"></span> LIVE
+        </div> -->
         <div class="kiosk-clock-widget">
           <div class="kiosk-clock-time" id="kioskTime">00:00:00 WIB</div>
           <div class="kiosk-clock-date" id="kioskDate">Memuat tanggal...</div>
@@ -104,7 +107,7 @@
                 </path>
                 <path d="M18 4H6v7a6 6 0 0 0 12 0V4z"></path>
               </svg>
-              Hall of Fame: Pemustaka Teraktif
+              Daftar Pemustaka Teraktif
             </h2>
             <p>Apresiasi pembaca dan pengunjung teraktif perpustakaan bulan ini</p>
           </div>
@@ -223,12 +226,12 @@
           <div class="slide-badge-counter">SLIDE 2 / 3 • EVENT & SEMINAR</div>
         </div>
 
-        <div class="seminar-kiosk-grid">
+        <div class="seminar-kiosk-grid" id="kioskSeminarGrid">
           {% for sem in seminars %}
           <div class="seminar-kiosk-card">
             <div>
               <div class="seminar-kiosk-top">
-                <span class="seminar-type-tag">SEMINAR LITERASI</span>
+                <span class="seminar-type-tag">{{ sem.get_category_display|upper }}</span>
                 <span class="seminar-xp-pill">+{{ sem.points_attend }} XP Kehadiran</span>
               </div>
 
@@ -279,7 +282,8 @@
                   <circle cx="8.5" cy="7" r="4"></circle>
                   <polyline points="17 11 19 13 23 9"></polyline>
                 </svg>
-                <span>Pendaftaran: {{ sem.registration_open|date:"d M" }} - {{ sem.registration_close|date:"d M Y" }}</span>
+                <span>Pendaftaran: {{ sem.registration_open|date:"d M" }} - {{ sem.registration_close|date:"d M Y"
+                  }}</span>
               </div>
             </div>
           </div>
@@ -294,8 +298,9 @@
               <line x1="3" y1="10" x2="21" y2="10"></line>
               <line x1="9" y1="14" x2="15" y2="14"></line>
             </svg>
-            <h3 style="color:#ffffff; font-size:1.2rem;">Belum Ada Seminar Mendatang</h3>
-            <p style="color:var(--text-secondary); margin-top:4px;">Nantikan jadwal seminar & workshop literasi menarik
+            <h3 style="color:var(--text-primary); font-size:1.2rem;">Belum Ada Seminar Mendatang</h3>
+            <p style="color:var(--text-secondary); margin-top:4px;">Nantikan jadwal seminar &amp; workshop literasi
+              menarik
               berikutnya di Perpustakaan UMS.</p>
           </div>
           {% endfor %}
@@ -407,7 +412,8 @@
                   </svg>
                 </div>
                 <div>
-                  <h4 style="color:#ffffff; font-size:0.95rem;">Check-in Kunjungan (+10 XP)</h4>
+                  <h4 style="color:var(--text-primary); font-size:0.95rem;">Check-in Kunjungan (<span
+                      id="policyVisitXp">+{{ visit_xp }} XP</span>)</h4>
                   <p style="color:var(--text-secondary); font-size:0.8rem;">Scan kartu anggota di pintu masuk
                     perpustakaan setiap hari.</p>
                 </div>
@@ -422,7 +428,8 @@
                   </svg>
                 </div>
                 <div>
-                  <h4 style="color:#ffffff; font-size:0.95rem;">Peminjaman Buku (+25 XP)</h4>
+                  <h4 style="color:var(--text-primary); font-size:0.95rem;">Peminjaman Buku (<span
+                      id="policyBorrowXp">+{{ borrow_xp }} XP</span>)</h4>
                   <p style="color:var(--text-secondary); font-size:0.8rem;">Pinjam koleksi buku fisik di meja sirkulasi
                     perpustakaan.</p>
                 </div>
@@ -440,11 +447,24 @@
                   </svg>
                 </div>
                 <div>
-                  <h4 style="color:#ffffff; font-size:0.95rem;">Tukar Merchandise Eksklusif</h4>
-                  <p style="color:var(--text-secondary); font-size:0.8rem;">Kumpulkan XP untuk mengklaim kaos, mug, dan
-                    voucher gratis!</p>
+                  <h4 style="color:var(--text-primary); font-size:0.95rem;">Seminar &amp; Tukar Merchandise (<span
+                      id="policySeminarXp">+{{ seminar_xp }} XP</span>)</h4>
+                  <p style="color:var(--text-secondary); font-size:0.8rem;">Ikuti seminar perpustakaan dan tukar XP Anda
+                    dengan merchandise eksklusif!</p>
                 </div>
               </div>
+              {% if kiosk_qr_svg %}
+              <div class="kiosk-qr-card">
+                <div class="kiosk-qr-box">{{ kiosk_qr_svg|safe }}</div>
+                <div class="kiosk-qr-info">
+                  <strong style="color:var(--text-primary); font-size:0.9rem;">Akses Cepat Portal &amp; Daftar
+                    Seminar</strong>
+                  <span style="color:var(--text-secondary); font-size:0.78rem;">Scan QR dengan ponsel untuk cek poin,
+                    tukar hadiah, atau daftar seminar.</span>
+                  <code class="kiosk-qr-url">{{ kiosk_portal_url }}</code>
+                </div>
+              </div>
+              {% endif %}
             </div>
           </div>
         </div>
@@ -466,7 +486,7 @@
 
   </div>
 
-  <script src="{% static 'js/kiosk.js' %}?v=4"></script>
+  <script src="{% static 'js/kiosk.js' %}"></script>
 </body>
 
 </html>

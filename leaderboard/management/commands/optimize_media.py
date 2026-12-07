@@ -118,11 +118,13 @@ class Command(BaseCommand):
         for name in Reward.objects.values_list('image', flat=True):
             if name:
                 referenced.add(name.replace('\\', '/'))
-        for img, tpl in Seminar.objects.values_list('image', 'cert_template'):
+        for img, tpl, mat in Seminar.objects.values_list('image', 'cert_template', 'material_file'):
             if img:
                 referenced.add(img.replace('\\', '/'))
             if tpl:
                 referenced.add(tpl.replace('\\', '/'))
+            if mat:
+                referenced.add(mat.replace('\\', '/'))
         for pdf in SeminarRegistration.objects.values_list('certificate_pdf', flat=True):
             if pdf:
                 referenced.add(pdf.replace('\\', '/'))
@@ -132,7 +134,7 @@ class Command(BaseCommand):
 
         media_root = str(settings.MEDIA_ROOT)
         orphans = []
-        for sub in ('seminars', 'cert_templates', 'rewards', 'certificates'):
+        for sub in ('seminars', 'cert_templates', 'rewards', 'certificates', 'seminar_materials'):
             subdir = os.path.join(media_root, sub)
             if not os.path.isdir(subdir):
                 continue

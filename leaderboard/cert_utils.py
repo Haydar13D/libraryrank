@@ -175,14 +175,53 @@ def _render_qr_pil_image(target_url, box_size_px):
     return raw.resize((box_size_px, box_size_px), Image.Resampling.NEAREST)
 
 
+def _get_site_origin(base_url=None):
+    return (base_url or getattr(settings, 'SITE_BASE_URL', '') or 'https://libraryrank.ums.ac.id:8002').rstrip('/')
+
+
 def build_certificate_verify_url(cert_number, base_url=None):
     """Build verification URL for certificate QR codes."""
     from urllib.parse import quote
 
-    origin = (base_url or getattr(settings, 'SITE_BASE_URL', '') or 'https://libraryrank.ums.ac.id').rstrip('/')
+    origin = _get_site_origin(base_url)
     if not cert_number:
         return f"{origin}/sertifikat/cek/"
     return f"{origin}/sertifikat/cek/?nomor={quote(str(cert_number), safe='')}"
+
+
+MAX_EMAIL_MATERIAL_ATTACHMENT_BYTES = 5 * 1024 * 1024
+
+
+def build_seminar_material_token(seminar_id):
+    """Generate an HMAC-signed token authorizing material download from email links."""
+    from django.core.signing import Signer
+
+    return Signer(salt='seminar-material').sign(str(int(seminar_id)))
+
+
+def verify_seminar_material_token(seminar_id, token):
+    """Verify an HMAC-signed email material download token for the given seminar."""
+    from django.core.signing import BadSignature, Signer
+
+    if not token:
+        return False
+    try:
+        unsigned = Signer(salt='seminar-material').unsign(str(token))
+        return int(unsigned) == int(seminar_id)
+    except (BadSignature, TypeError, ValueError):
+        return False
+
+
+def build_seminar_material_download_url(seminar_id, base_url=None, include_token=True):
+    """Build protected material download URL, optionally signed for email recipients."""
+    from urllib.parse import quote
+
+    origin = _get_site_origin(base_url)
+    url = f"{origin}/seminar/{int(seminar_id)}/materi/"
+    if include_token:
+        token = build_seminar_material_token(seminar_id)
+        return f"{url}?token={quote(token, safe='')}"
+    return url
 
 
 def render_certificate_pdf_bytes(seminar, member_name, member_id, cert_number=None, verify_url=None):
@@ -192,8 +231,8 @@ def render_certificate_pdf_bytes(seminar, member_name, member_id, cert_number=No
         return None
 
     try:
-        template_img = Image.open(seminar.cert_template.path)
-        img = template_img.convert('RGB')
+        with Image.open(seminar.cert_template.path) as template_img:
+            img = template_img.convert('RGB')
     except Exception as e:
         logger.error(f"Error opening cert template for seminar {seminar.id}: {e}")
         return None
@@ -262,8 +301,8 @@ def generate_certificate_pdf(registration, member_name=None):
         member_name = str(member_name).strip()
 
     show_number = getattr(seminar, 'cert_show_number', True)
-    cert_number = registration.certificate_number
-    if show_number and not cert_number and seminar.cert_number_template:
+    cert_number = (registration.certificate_number or '').strip() or None
+    if not cert_number and seminar.cert_number_template:
         try:
             existing_numbers = set(
                 seminar.registrations.exclude(pk=registration.pk)
@@ -314,6 +353,49 @@ def generate_certificate_pdf(registration, member_name=None):
     return pdf_bytes
 
 
+def _get_seminar_material_payload(seminar):
+    """Return (has_material_file, material_file, material_url, email_text_block) for a Seminar."""
+    material_file = getattr(seminar, 'material_file', None)
+    has_material_file = bool(
+        material_file
+        and getattr(material_file, 'name', None)
+        and material_file.storage.exists(material_file.name)
+    )
+    material_link = (getattr(seminar, 'material_url', None) or '').strip()
+    if not (has_material_file or material_link):
+        return False, None, '', ''
+
+    parts = ["\nMateri Presentasi:"]
+    if has_material_file:
+        parts.append(f"- Unduh File Materi: {build_seminar_material_download_url(seminar.pk)}")
+    if material_link:
+        parts.append(f"- Link Materi Eksternal: {material_link}")
+    return has_material_file, material_file, material_link, "\n".join(parts) + "\n"
+
+
+def _attach_seminar_material_to_email(email_msg, seminar, has_material_file, material_file, cached_bytes=None):
+    """Attach material file to EmailMessage if within MAX_EMAIL_MATERIAL_ATTACHMENT_BYTES."""
+    if not has_material_file or not material_file:
+        return
+    try:
+        if cached_bytes is not None:
+            mat_bytes = cached_bytes
+        else:
+            if material_file.size > MAX_EMAIL_MATERIAL_ATTACHMENT_BYTES:
+                return
+            with material_file.open('rb') as mat_fh:
+                mat_bytes = mat_fh.read()
+        if len(mat_bytes) > MAX_EMAIL_MATERIAL_ATTACHMENT_BYTES:
+            return
+        import mimetypes
+
+        mat_name = os.path.basename(material_file.name)
+        mime_type, _ = mimetypes.guess_type(mat_name)
+        email_msg.attach(mat_name, mat_bytes, mime_type or 'application/octet-stream')
+    except Exception as mat_err:
+        logger.warning("Failed attaching material for seminar %s: %s", seminar.id, mat_err)
+
+
 def send_certificate_email(registration, member_name=None, target_email=None, connection=None):
     """
     Dispatches the email with the generated PDF e-certificate attached
@@ -340,6 +422,16 @@ def send_certificate_email(registration, member_name=None, target_email=None, co
         return False
 
     local_sem_date = timezone.localtime(seminar.date) if seminar.date and timezone.is_aware(seminar.date) else seminar.date
+    cert_no = (getattr(registration, 'certificate_number', None) or '').strip()
+    cert_detail_lines = ""
+    if cert_no:
+        verify_link = build_certificate_verify_url(cert_no)
+        cert_detail_lines = (
+            f"- Nomor Sertifikat: {cert_no}\n"
+            f"- Cek Keaslian: {verify_link}\n"
+        )
+    has_material_file, material_file, _, material_lines = _get_seminar_material_payload(seminar)
+
     subject = f"Sertifikat Kegiatan: {seminar.title}"
     body = (
         f"Halo {resolved_name},\n\n"
@@ -348,7 +440,9 @@ def send_certificate_email(registration, member_name=None, target_email=None, co
         f"Detail Kegiatan:\n"
         f"- Narasumber: {seminar.speaker}\n"
         f"- Tanggal: {local_sem_date.strftime('%d %B %Y')}\n"
-        f"- Status: Kehadiran Terverifikasi (+{seminar.points_attend} XP)\n\n"
+        f"{cert_detail_lines}"
+        f"- Status: Kehadiran Terverifikasi (+{seminar.points_attend} XP)\n"
+        f"{material_lines}\n"
         f"Salam Hangat,\n"
         f"Perpustakaan Universitas Muhammadiyah Surakarta"
     )
@@ -368,6 +462,8 @@ def send_certificate_email(registration, member_name=None, target_email=None, co
         pdf_content = registration.certificate_pdf.read()
         filename = f"Sertifikat_{registration.member_id}.pdf"
         email.attach(filename, pdf_content, 'application/pdf')
+
+        _attach_seminar_material_to_email(email, seminar, has_material_file, material_file)
 
         email.send(fail_silently=False)
         registration.certificate_sent_at = timezone.now()
@@ -516,6 +612,7 @@ def send_seminar_broadcast_batch(
     subject,
     message_body,
     attach_ics=False,
+    attach_material=False,
     portal_url=None,
     progress_callback=None,
     should_cancel=None,
@@ -532,6 +629,18 @@ def send_seminar_broadcast_batch(
         progress_callback(processed=0, total=total, current_nim='', sent=0, skipped_no_email=[], failed=[])
 
     ics_payload = build_seminar_ics_payload(seminar, portal_url=portal_url) if attach_ics else None
+    has_material_file, material_file, _, material_lines = (
+        _get_seminar_material_payload(seminar) if attach_material else (False, None, '', '')
+    )
+    cached_material_bytes = None
+    if attach_material and has_material_file:
+        try:
+            if material_file.size <= MAX_EMAIL_MATERIAL_ATTACHMENT_BYTES:
+                with material_file.open('rb') as mat_fh:
+                    cached_material_bytes = mat_fh.read()
+        except Exception as mat_err:
+            logger.warning("Failed preloading material for seminar %s: %s", seminar.id, mat_err)
+
     from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@ums.ac.id') or 'noreply@ums.ac.id'
 
     mail_conn = None
@@ -556,6 +665,7 @@ def send_seminar_broadcast_batch(
                     personalized = (
                         f"Halo {resolved_name or reg.member_id},\n\n"
                         f"{message_body.strip()}\n"
+                        f"{material_lines}"
                     )
                     msg = EmailMessage(
                         subject=subject,
@@ -566,6 +676,10 @@ def send_seminar_broadcast_batch(
                     )
                     if ics_payload:
                         msg.attach(f"seminar-{seminar.id}.ics", ics_payload.encode('utf-8'), 'text/calendar; method=PUBLISH')
+                    if attach_material:
+                        _attach_seminar_material_to_email(
+                            msg, seminar, has_material_file, material_file, cached_bytes=cached_material_bytes
+                        )
                     msg.send(fail_silently=False)
                     sent += 1
                 except Exception as exc:

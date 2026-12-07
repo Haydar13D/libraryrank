@@ -184,6 +184,11 @@ function initThemeToggle() {
       const isLight = next === 'light';
       const gridColor = isLight ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.05)';
       const tickColor = isLight ? '#64748b' : '#94a3b8';
+      const strokeColor = isLight ? '#2F3185' : '#818CF8';
+      const fillColor = isLight ? 'rgba(47, 49, 133, 0.12)' : 'rgba(129, 140, 248, 0.16)';
+      dailyChartInstance.data.datasets[0].borderColor = strokeColor;
+      dailyChartInstance.data.datasets[0].backgroundColor = fillColor;
+      dailyChartInstance.data.datasets[0].pointBackgroundColor = strokeColor;
       dailyChartInstance.options.scales.x.grid.color = gridColor;
       dailyChartInstance.options.scales.x.ticks.color = tickColor;
       dailyChartInstance.options.scales.y.grid.color = gridColor;
@@ -284,7 +289,7 @@ function getAvatarColor(rank) {
   if (rank === 1) return '#f59e0b';
   if (rank === 2) return '#94a3b8';
   if (rank === 3) return '#d97706';
-  const colors = ['#1cbdb3', '#3b82f6', '#8b5cf6', '#ec4899', '#10b981', '#6366f1'];
+  const colors = ['#2F3185', '#3b82f6', '#8b5cf6', '#6366f1', '#10b981', '#ec4899'];
   return colors[rank % colors.length];
 }
 
@@ -383,8 +388,15 @@ function renderStatsSlide(data) {
       : [0, 0, 0, 0, 0, 0, 0];
     const days = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
+    const isDarkTheme = (document.documentElement.getAttribute('data-theme') || 'dark') !== 'light';
+    const chartStroke = isDarkTheme ? '#818CF8' : '#2F3185';
+    const chartFill = isDarkTheme ? 'rgba(129, 140, 248, 0.16)' : 'rgba(47, 49, 133, 0.12)';
+
     if (dailyChartInstance) {
       dailyChartInstance.data.datasets[0].data = dailyData;
+      dailyChartInstance.data.datasets[0].borderColor = chartStroke;
+      dailyChartInstance.data.datasets[0].backgroundColor = chartFill;
+      dailyChartInstance.data.datasets[0].pointBackgroundColor = chartStroke;
       dailyChartInstance.update();
     } else {
       const ctx = canvas.getContext('2d');
@@ -395,12 +407,12 @@ function renderStatsSlide(data) {
           datasets: [{
             label: 'Kunjungan Harian',
             data: dailyData,
-            borderColor: '#1cbdb3',
-            backgroundColor: 'rgba(28, 189, 179, 0.15)',
+            borderColor: chartStroke,
+            backgroundColor: chartFill,
             borderWidth: 3,
             tension: 0.4,
             fill: true,
-            pointBackgroundColor: '#1cbdb3',
+            pointBackgroundColor: chartStroke,
             pointBorderColor: '#ffffff',
             pointRadius: 5,
             pointHoverRadius: 7
@@ -414,7 +426,7 @@ function renderStatsSlide(data) {
             tooltip: {
               backgroundColor: '#111827',
               titleColor: '#ffffff',
-              bodyColor: '#1cbdb3',
+              bodyColor: '#A5B4FC',
               displayColors: false,
               padding: 10
             }

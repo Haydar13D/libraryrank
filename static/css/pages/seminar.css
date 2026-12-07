@@ -556,6 +556,38 @@
   background: rgba(16, 185, 129, 0.18);
 }
 
+.sem-btn-material {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(47, 49, 133, 0.28);
+  background: rgba(47, 49, 133, 0.08);
+  color: var(--primary, #2F3185);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 0.84rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.15s;
+}
+
+.sem-btn-material:hover {
+  background: rgba(47, 49, 133, 0.16);
+}
+
+[data-theme="dark"] .sem-btn-material {
+  border-color: rgba(129, 140, 248, 0.35);
+  background: rgba(129, 140, 248, 0.14);
+  color: var(--primary, #818CF8);
+}
+
+[data-theme="dark"] .sem-btn-material:hover {
+  background: rgba(129, 140, 248, 0.24);
+}
+
 .sem-btn-disabled {
   width: 100%;
   padding: 10px 14px;
@@ -633,6 +665,7 @@
   .sem-btn-zoom,
   .sem-btn-primary,
   .sem-btn-cert,
+  .sem-btn-material,
   .sem-btn-disabled {
     min-height: 44px;
   }

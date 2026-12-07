@@ -1,5 +1,5 @@
 from django.shortcuts import render, get_object_or_404
-from django.http import JsonResponse, HttpResponse, HttpResponseForbidden
+from django.http import FileResponse, HttpResponse, HttpResponseForbidden, HttpResponseNotFound, JsonResponse
 from django.core.cache import cache, caches
 from django.conf import settings
 from django.utils import timezone
@@ -9,6 +9,7 @@ from datetime import date, timedelta, datetime, timezone as dt_timezone
 import hashlib
 import json
 import logging
+import os
 import posixpath
 from .models import Member, Reward, PointPolicy, PointTransaction, RedemptionClaim, Seminar, SeminarRegistration, LeaderboardConfig, LevelTier
 from .koha_utils import get_live_members, get_live_member_detail, get_live_faculties_stats, get_live_books_stats, get_live_daily_visits, get_patron_category, _find_cached_live_member
@@ -847,7 +848,46 @@ def serve_protected_media(request, path):
             reg = SeminarRegistration.objects.filter(certificate_pdf=norm_path).first()
             if not reg or not _is_seminar_member_verified(request, reg.member_id):
                 return HttpResponseForbidden('Verifikasi pemilik NIM diperlukan untuk mengunduh e-sertifikat.')
+    if norm_path.startswith('seminar_materials/'):
+        is_staff = request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)
+        if not is_staff:
+            return HttpResponseForbidden('Akses materi seminar melalui portal seminar atau tautan resmi email.')
     return static_serve(request, norm_path, document_root=settings.MEDIA_ROOT)
+
+
+def download_seminar_material(request, seminar_id):
+    """Serve seminar presentation material to staff, valid email token holders, or verified attended participants."""
+    from .cert_utils import verify_seminar_material_token
+
+    seminar = get_object_or_404(Seminar, pk=seminar_id)
+    if not seminar.material_file or not seminar.material_file.name or not seminar.material_file.storage.exists(seminar.material_file.name):
+        return HttpResponseNotFound('File materi seminar tidak tersedia.')
+
+    is_staff = request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)
+    token = (request.GET.get('token') or '').strip()
+    authorized = is_staff or verify_seminar_material_token(seminar.id, token)
+
+    if not authorized:
+        verified_nims = set(_get_verified_seminar_nims(request))
+        if request.user.is_authenticated:
+            uname = (request.user.username or '').strip().upper()
+            if uname:
+                verified_nims.add(uname)
+            linked = Member.objects.filter(user=request.user).only('member_id').first()
+            if linked and linked.member_id:
+                verified_nims.add(linked.member_id.strip().upper())
+        if verified_nims:
+            authorized = SeminarRegistration.objects.filter(
+                seminar_id=seminar.id,
+                status='attended',
+                member_id__in=verified_nims,
+            ).exists()
+
+    if not authorized:
+        return HttpResponseForbidden('Verifikasi kehadiran peserta diperlukan untuk mengunduh materi seminar.')
+
+    filename = os.path.basename(seminar.material_file.name)
+    return FileResponse(seminar.material_file.open('rb'), as_attachment=True, filename=filename)
 
 
 def _mask_email(email):
@@ -1066,6 +1106,24 @@ def api_seminar_list(request):
             else:
                 has_meeting_link_locked = True
 
+        has_mat_file = bool(
+            sem.material_file
+            and sem.material_file.name
+            and sem.material_file.storage.exists(sem.material_file.name)
+        )
+        mat_ext_url = (sem.material_url or '').strip() or None
+        has_material = bool(has_mat_file or mat_ext_url)
+        material_download_url = None
+        accessible_material_url = None
+        has_material_locked = False
+        if reg_status == 'attended' and has_material:
+            if identity_verified:
+                if has_mat_file:
+                    material_download_url = f'/seminar/{sem.id}/materi/'
+                accessible_material_url = mat_ext_url
+            else:
+                has_material_locked = True
+
         reg_count = int(getattr(sem, 'registered_total', 0) or 0)
         max_participants = int(getattr(sem, 'max_participants', 0) or 0)
         remaining_quota = max(0, max_participants - reg_count) if max_participants > 0 else None
@@ -1088,6 +1146,11 @@ def api_seminar_list(request):
             'has_certificate': bool(sem.cert_template),
             'has_certificate_file': has_certificate_file,
             'certificate_url': cert_url,
+            'has_material': has_material,
+            'has_material_file': has_mat_file,
+            'has_material_locked': has_material_locked,
+            'material_download_url': material_download_url,
+            'material_url': accessible_material_url,
             'date': sem.date.isoformat(),
             'date_formatted': timezone.localtime(sem.date).strftime('%d %B %Y %H:%M'),
             'points_register': sem.points_register,
@@ -1345,12 +1408,22 @@ def api_claim_seminar_attendance(request):
         cache.clear()
 
         is_verified = _is_seminar_member_verified(request, member_id)
+        has_mat_file = bool(
+            seminar.material_file
+            and seminar.material_file.name
+            and seminar.material_file.storage.exists(seminar.material_file.name)
+        )
+        mat_ext_url = (seminar.material_url or '').strip() or None
+        has_material = bool(has_mat_file or mat_ext_url)
         return JsonResponse({
             'success': True,
             'message': f"Klaim kehadiran berhasil! Anda mendapatkan +{seminar.points_attend} XP.",
             'points_earned': seminar.points_attend,
             'certificate_url': cert_url if is_verified else None,
             'has_certificate': bool(seminar.cert_template),
+            'has_material': has_material,
+            'material_download_url': f'/seminar/{seminar.id}/materi/' if (has_mat_file and is_verified) else None,
+            'material_url': mat_ext_url if is_verified else None,
             'identity_verified': is_verified,
         })
     except Exception:

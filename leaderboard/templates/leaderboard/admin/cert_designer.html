@@ -12,7 +12,7 @@
             </div>
         </div>
         <div class="cert-card-actions">
-            {% if obj and obj.pk and obj.cert_template %}
+            {% if obj and obj.pk and img_url %}
             <a id="btn-preview-real-pdf"
                href="{% url 'admin:preview_seminar_certificate' obj.pk %}"
                data-base-url="{% url 'admin:preview_seminar_certificate' obj.pk %}"
@@ -32,8 +32,13 @@
 
     <div id="cert-empty-msg" class="cert-empty" style="display: {% if img_url %}none{% else %}block{% endif %};">
         <div class="cert-empty-icon">{% ui_icon 'file_text' 30 '1.8' %}</div>
+        {% if missing_cert_file %}
+        <strong>File template sertifikat tidak ditemukan di server.</strong>
+        <p class="cert-empty-sub">Referensi file <code>{{ obj.cert_template.name }}</code> hilang dari folder media. Silakan unggah ulang gambar pada kolom <code>Template Sertifikat</code> di atas.</p>
+        {% else %}
         <strong>Belum ada template sertifikat.</strong>
-        <p class="cert-empty-sub">Pilih gambar di input <code>Cert template</code> di atas atau simpan seminar untuk mulai mengatur posisi teks.</p>
+        <p class="cert-empty-sub">Pilih gambar di input <code>Template Sertifikat</code> di atas atau simpan seminar untuk mulai mengatur posisi teks.</p>
+        {% endif %}
     </div>
 
     <div id="cert-inline-stage-wrapper" class="cert-stage-inline" style="display: {% if img_url %}block{% else %}none{% endif %};" title="Geser teks atau klik kanvas untuk Fullscreen Studio">

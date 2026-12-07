@@ -10,6 +10,11 @@
   --border-card: #232736;
   --border-highlight: #383E54;
 
+  --primary: #818CF8;
+  --primary-solid: #2F3185;
+  --primary-bg: rgba(129, 140, 248, 0.14);
+  --primary-border: rgba(129, 140, 248, 0.38);
+
   --accent-green: #10B981;
   --accent-gold: #F59E0B;
   --accent-silver: #94A3B8;
@@ -26,11 +31,16 @@
 }
 
 [data-theme="light"] {
-  --bg-kiosk: #f8fafc;
+  --bg-kiosk: #F7F7F4;
   --bg-card: #ffffff;
-  --bg-card-hover: #f1f5f9;
-  --border-card: #e2e8f0;
-  --border-highlight: #cbd5e1;
+  --bg-card-hover: #f3f4f6;
+  --border-card: #e5e7eb;
+  --border-highlight: #cbd0d8;
+
+  --primary: #2F3185;
+  --primary-solid: #2F3185;
+  --primary-bg: rgba(47, 49, 133, 0.10);
+  --primary-border: rgba(47, 49, 133, 0.28);
 
   --accent-green: #059669;
   --accent-gold: #d97706;
@@ -92,7 +102,7 @@ h6,
   left: 0;
   height: 4px;
   width: 0%;
-  background: var(--accent-green);
+  background: var(--primary);
   z-index: 100;
   transition: width 0.1s linear;
 }
@@ -135,7 +145,7 @@ h6,
   font-size: 1.4rem;
   font-weight: 800;
   letter-spacing: 0.05em;
-  background: linear-gradient(90deg, #ffffff 40%, var(--accent-green) 100%);
+  background: linear-gradient(90deg, #ffffff 40%, var(--primary) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -160,8 +170,8 @@ h6,
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(28, 189, 179, 0.12);
-  border: 1px solid rgba(28, 189, 179, 0.3);
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
   padding: 6px 14px;
   border-radius: 999px;
   font-size: 0.78rem;
@@ -247,8 +257,8 @@ h6,
 
 .kiosk-action-btn:hover,
 .kiosk-fullscreen-btn:hover {
-  background: rgba(28, 189, 179, 0.2);
-  border-color: var(--accent-green);
+  background: var(--primary-bg);
+  border-color: var(--primary);
 }
 
 .kiosk-logo-img.logo-light {
@@ -473,9 +483,9 @@ h6,
 .podium-xp-badge {
   display: inline-block;
   margin-top: 6px;
-  background: rgba(28, 189, 179, 0.15);
-  border: 1px solid rgba(28, 189, 179, 0.4);
-  color: var(--accent-green);
+  background: var(--primary-bg);
+  border: 1px solid var(--primary-border);
+  color: var(--primary);
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 0.85rem;
@@ -761,9 +771,9 @@ h6,
 }
 
 .seminar-type-tag {
-  background: rgba(59, 130, 246, 0.15);
-  border: 1px solid rgba(59, 130, 246, 0.4);
-  color: var(--accent-blue);
+  background: var(--primary-bg);
+  border: 1px solid var(--primary-border);
+  color: var(--primary);
   padding: 4px 10px;
   border-radius: 6px;
   font-size: 0.75rem;
@@ -772,8 +782,8 @@ h6,
 }
 
 .seminar-xp-pill {
-  background: rgba(28, 189, 179, 0.18);
-  border: 1px solid rgba(28, 189, 179, 0.4);
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
   color: var(--accent-green);
   padding: 4px 12px;
   border-radius: 999px;
@@ -844,7 +854,7 @@ h6,
 
 .meta-row .svg-icon,
 .meta-row svg {
-  color: var(--accent-green);
+  color: var(--primary);
   flex-shrink: 0;
 }
 
@@ -873,9 +883,9 @@ h6,
   width: 56px;
   height: 56px;
   border-radius: 14px;
-  background: rgba(28, 189, 179, 0.15);
-  border: 1px solid rgba(28, 189, 179, 0.3);
-  color: var(--accent-green);
+  background: var(--primary-bg);
+  border: 1px solid var(--primary-border);
+  color: var(--primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -963,8 +973,8 @@ h6,
 .kiosk-dot.active {
   width: 32px;
   border-radius: 999px;
-  background: var(--accent-green);
-  box-shadow: 0 0 10px var(--accent-green);
+  background: var(--primary);
+  box-shadow: 0 0 10px var(--primary-border);
 }
 
 /* ==========================================================================
@@ -976,7 +986,7 @@ h6,
 }
 
 [data-theme="light"] .kiosk-brand-text h1 {
-  background: linear-gradient(90deg, #0f172a 40%, var(--accent-green) 100%);
+  background: linear-gradient(90deg, #0f172a 40%, var(--primary) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -996,8 +1006,8 @@ h6,
 
 [data-theme="light"] .kiosk-action-btn:hover,
 [data-theme="light"] .kiosk-fullscreen-btn:hover {
-  background: #f1f5f9;
-  border-color: var(--accent-green);
+  background: var(--primary-bg);
+  border-color: var(--primary);
 }
 
 [data-theme="light"] .slide-title-bar h2 {
@@ -1147,8 +1157,8 @@ h6,
   gap: 14px;
   padding: 10px 14px;
   border-radius: 12px;
-  border: 1px dashed var(--border-highlight);
-  background: rgba(28, 189, 179, 0.06);
+  border: 1px dashed var(--primary-border);
+  background: var(--primary-bg);
 }
 
 .kiosk-qr-box {
@@ -1178,6 +1188,6 @@ h6,
 
 .kiosk-qr-url {
   font-size: 0.72rem;
-  color: var(--accent-green);
+  color: var(--primary);
   word-break: break-all;
 }

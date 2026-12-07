@@ -39,7 +39,7 @@ Django + MySQL/MariaDB leaderboard system built for **Koha ILS** universities.
 | `media/` | File upload (poster seminar, template sertifikat, PDF sertifikat peserta). |
 | `templates/` | Override template Admin/Unfold global. |
 | `scripts/` | Skrip resmi seed & maintenance database. |
-| `docs/` | Dokumentasi teknis & catatan audit (`docs/audit/`). |
+| `docs/` | Dokumentasi & buku panduan lokal (diabaikan oleh `.gitignore`). |
 | `scratch/` | Skrip uji coba lokal (diabaikan oleh `.gitignore`). |
 
 ---

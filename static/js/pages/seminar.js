@@ -129,6 +129,7 @@ function renderSeminarCards(seminars) {
 
     let statusBadge = '';
     let actionBtnHtml = '';
+    let materialBtnHtml = '';
     let cardClass = 'sem-card';
     const safeTitle = escapeHtml(sem.title || '');
 
@@ -142,6 +143,20 @@ function renderSeminarCards(seminars) {
         actionBtnHtml = `<button type="button" class="sem-btn-primary" data-action="open-verify" data-sem-title="${safeTitle}">${ICONS.lock(14)} Verifikasi Email untuk Unduh E-Sertifikat</button>`;
       } else {
         actionBtnHtml = `<div class="sem-btn-disabled sem-btn-disabled--attended">Kehadiran Terkonfirmasi (+${sem.points_attend} XP)</div>`;
+      }
+
+      if (sem.has_material) {
+        const matButtons = [];
+        if (sem.material_download_url) {
+          matButtons.push(`<a href="${escapeHtml(sem.material_download_url)}" class="sem-btn-material">${ICONS.download(15)} Unduh Materi Seminar</a>`);
+        }
+        if (sem.material_url) {
+          matButtons.push(`<a href="${escapeHtml(sem.material_url)}" target="_blank" rel="noopener noreferrer" class="sem-btn-material">${ICONS.globe(14)} Buka Link Materi</a>`);
+        }
+        if (sem.has_material_locked && !sem.has_certificate_file) {
+          matButtons.push(`<button type="button" class="sem-btn-material" style="cursor: pointer;" data-action="open-verify" data-sem-title="${safeTitle}">${ICONS.lock(14)} Verifikasi Email untuk Akses Materi</button>`);
+        }
+        materialBtnHtml = matButtons.join('');
       }
     } else if (sem.reg_status === 'registered') {
       cardClass += ' is-registered';
@@ -269,6 +284,7 @@ function renderSeminarCards(seminars) {
           <div class="sem-card-footer">
             ${zoomAreaHtml}
             ${actionBtnHtml}
+            ${materialBtnHtml}
             <a href="${escapeHtml(sem.calendar_url || `/api/seminar/${sem.id}/calendar.ics`)}" download class="sem-btn-calendar">
               ${ICONS.calendar(13)}
               Simpan ke Kalender (.ics)
@@ -502,10 +518,13 @@ async function submitQuickClaim(e) {
     const data = await res.json();
 
     if (data.success) {
-      const msg = data.certificate_url
-        ? `${data.message} E-Sertifikat PDF siap diunduh!`
-        : (data.has_certificate && !data.identity_verified
-          ? `${data.message} Verifikasi email Anda di kartu untuk mengunduh E-Sertifikat PDF.`
+      const readyParts = [];
+      if (data.certificate_url) readyParts.push('E-Sertifikat PDF');
+      if (data.material_download_url || data.material_url) readyParts.push('Materi seminar');
+      const msg = readyParts.length
+        ? `${data.message} ${readyParts.join(' & ')} siap diakses!`
+        : ((data.has_certificate || data.has_material) && !data.identity_verified
+          ? `${data.message} Verifikasi email Anda di kartu untuk mengakses E-Sertifikat / Materi.`
           : data.message);
       showToast(ICONS.gift(20, 'var(--green)'), msg, 6000);
       closeClaimModal();

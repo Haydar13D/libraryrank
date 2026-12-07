@@ -162,7 +162,13 @@ class Reward(models.Model):
     description = models.TextField()
     points_cost = models.IntegerField(default=100)
     stock = models.IntegerField(default=10)
-    image = models.ImageField(upload_to='rewards/', blank=True, null=True, help_text="Gambar akan otomatis dikompres menjadi PNG maksimal 500px.")
+    image = models.ImageField(
+        upload_to='rewards/',
+        blank=True,
+        null=True,
+        verbose_name="Gambar",
+        help_text="Gambar akan otomatis dikompres menjadi WebP (maks. 500x500 px)."
+    )
     is_active = models.BooleanField(default=True)
     
     class Meta:
@@ -472,93 +478,115 @@ class Seminar(models.Model):
         ('hybrid', 'Hybrid (Offline & Online)'),
     ]
 
-    title = models.CharField(max_length=200, help_text="Judul Acara / Seminar")
+    title = models.CharField(max_length=200, verbose_name="Judul Kegiatan", help_text="Judul Acara / Seminar")
     category = models.CharField(
         max_length=50,
         choices=CATEGORY_CHOICES,
         default='seminar',
+        verbose_name="Kategori",
         help_text="Kategori Acara (Seminar, Workshop, Pelatihan, Webinar/Zoom, Bedah Buku, dll)"
     )
     event_mode = models.CharField(
         max_length=20,
         choices=EVENT_MODE_CHOICES,
         default='offline',
+        verbose_name="Metode Pelaksanaan",
         help_text="Metode Pelaksanaan: Tatap Muka (Offline), Daring (Online / Zoom), atau Hybrid"
     )
-    speaker = models.CharField(max_length=100, help_text="Pembicara / Narasumber / Trainer")
-    description = models.TextField(blank=True, null=True, help_text="Deskripsi Singkat Acara")
+    speaker = models.CharField(max_length=100, verbose_name="Pembicara / Narasumber", help_text="Pembicara / Narasumber / Trainer")
+    description = models.TextField(blank=True, null=True, verbose_name="Deskripsi", help_text="Deskripsi Singkat Acara")
     location = models.CharField(
         max_length=200,
         blank=True,
         null=True,
         default="Ruang Seminar Perpustakaan UMS",
+        verbose_name="Lokasi Acara",
         help_text="Lokasi Acara Fisik (misal: Ruang Seminar Lt. 2 Perpustakaan UMS)"
     )
     meeting_url = models.URLField(
         max_length=500,
         blank=True,
         null=True,
+        verbose_name="Link Virtual Meeting",
         help_text="Link Ruang Virtual (Zoom / Google Meet / Teams) jika acara diselenggarakan daring / hybrid"
     )
     image = models.ImageField(
         upload_to='seminars/',
         blank=True,
         null=True,
-        help_text="Poster / Banner Acara (Disarankan aspek rasio 16:9 atau 4:3, resolusi ideal 1200x675px, format JPG/PNG/WebP)"
+        verbose_name="Poster / Banner",
+        help_text="Poster / Banner Acara (Disarankan aspek rasio 16:9 atau 4:3, otomatis dikompres ke WebP)"
     )
-    date = models.DateTimeField(help_text="Tanggal & Waktu Acara")
-    registration_open = models.DateTimeField(help_text="Tanggal Dibuka Pendaftaran")
-    registration_close = models.DateTimeField(help_text="Tanggal Ditutup Pendaftaran")
-    points_register = models.IntegerField(default=2, help_text="Poin untuk mendaftar")
-    points_attend = models.IntegerField(default=15, help_text="Poin untuk kehadiran")
+    date = models.DateTimeField(verbose_name="Tanggal & Waktu Acara", help_text="Tanggal & Waktu Acara")
+    registration_open = models.DateTimeField(verbose_name="Pendaftaran Dibuka", help_text="Tanggal Dibuka Pendaftaran")
+    registration_close = models.DateTimeField(verbose_name="Pendaftaran Ditutup", help_text="Tanggal Ditutup Pendaftaran")
+    points_register = models.IntegerField(default=2, verbose_name="Poin Pendaftaran (XP)", help_text="Poin untuk mendaftar")
+    points_attend = models.IntegerField(default=15, verbose_name="Poin Kehadiran (XP)", help_text="Poin untuk kehadiran")
     max_participants = models.PositiveIntegerField(
         default=0,
+        verbose_name="Kuota Maksimal",
         help_text="Kuota maksimal peserta (0 = tanpa batas)"
     )
     claim_code = models.CharField(
         max_length=50,
         unique=True,
         blank=True,
+        verbose_name="Kode Klaim",
         help_text="Kode klaim kehadiran (dibuat acak otomatis 6 karakter saat seminar dibuat)",
     )
-    claim_code_active = models.BooleanField(default=False, help_text="Apakah klaim kehadiran sedang aktif")
+    claim_code_active = models.BooleanField(default=False, verbose_name="Aktifkan Kode Klaim", help_text="Apakah klaim kehadiran sedang aktif")
     # --- E-CERTIFICATE SETTINGS ---
     cert_template = models.ImageField(
         upload_to='cert_templates/',
         blank=True,
         null=True,
-        help_text="Template Desain Sertifikat Kosong (Format PNG/JPG/WebP, disarankan A4 Landscape resolusi 1920x1080 atau lebih besar)"
+        verbose_name="Template Sertifikat",
+        help_text="Template Desain Sertifikat Kosong (Format PNG/JPG/WebP, otomatis dikompres ke WebP)"
     )
     cert_name_pos_x = models.IntegerField(
         default=50,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
+        verbose_name="Posisi X Nama (%)",
         help_text="Posisi horizontal X Nama Peserta (0-100%, 50% = tengah)"
     )
-    cert_name_pos_y = models.IntegerField(default=560, help_text="Posisi vertikal Y untuk Nama Peserta (dalam pixel)")
-    cert_name_font_size = models.IntegerField(default=52, help_text="Ukuran Font Nama Peserta (pt/px)")
-    cert_name_color = models.CharField(max_length=20, default="#1e293b", help_text="Warna teks Nama Peserta (Hex: misal #000000 atau #1e293b)")
-    cert_show_nim = models.BooleanField(default=True, help_text="Tampilkan teks NIM di bawah nama peserta")
+    cert_name_pos_y = models.IntegerField(default=560, verbose_name="Posisi Y Nama (px)", help_text="Posisi vertikal Y untuk Nama Peserta (dalam pixel)")
+    cert_name_font_size = models.IntegerField(default=52, verbose_name="Ukuran Font Nama", help_text="Ukuran Font Nama Peserta (pt/px)")
+    cert_name_color = models.CharField(max_length=20, default="#1e293b", verbose_name="Warna Teks Nama", help_text="Warna teks Nama Peserta (Hex: misal #000000 atau #1e293b)")
+    cert_show_nim = models.BooleanField(default=True, verbose_name="Tampilkan NIM", help_text="Tampilkan teks NIM di bawah nama peserta")
     cert_nim_pos_x = models.IntegerField(
         default=50,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
+        verbose_name="Posisi X NIM (%)",
         help_text="Posisi horizontal X NIM Peserta (0-100%, 50% = tengah)"
     )
-    cert_nim_pos_y = models.IntegerField(default=630, help_text="Posisi vertikal Y untuk NIM Peserta (dalam pixel)")
-    cert_show_number = models.BooleanField(default=True, help_text="Tampilkan teks Nomor Sertifikat pada e-sertifikat")
-    cert_number_template = models.CharField(max_length=150, blank=True, null=True, help_text="Format Nomor Sertifikat (Contoh: UMS/LIB-SEM/2026/{num:03d} atau nomor statis panitia)")
+    cert_nim_pos_y = models.IntegerField(default=630, verbose_name="Posisi Y NIM (px)", help_text="Posisi vertikal Y untuk NIM Peserta (dalam pixel)")
+    cert_show_number = models.BooleanField(
+        default=True,
+        verbose_name="Tampilkan Nomor di PDF",
+        help_text="Centang untuk mencetak teks Nomor Sertifikat pada gambar PDF (nomor dari Format Nomor atau input manual tetap tersimpan & bisa dicek di /sertifikat/cek/)"
+    )
+    cert_number_template = models.CharField(
+        max_length=150,
+        blank=True,
+        null=True,
+        verbose_name="Nomor Sertifikat",
+        help_text="Format Nomor Sertifikat (Contoh: UMS/LIB-SEM/2026/{num:03d} atau nomor statis panitia)"
+    )
     cert_number_pos_x = models.IntegerField(
         default=50,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
+        verbose_name="Posisi X Nomor (%)",
         help_text="Posisi horizontal X Nomor Sertifikat (0-100%, 50% = tengah)"
     )
-    cert_number_pos_y = models.IntegerField(default=320, help_text="Posisi vertikal Y untuk Nomor Sertifikat (dalam pixel)")
-    cert_show_qr = models.BooleanField(default=False, help_text="Tempel QR verifikasi keaslian pada e-sertifikat")
+    cert_number_pos_y = models.IntegerField(default=320, verbose_name="Posisi Y Nomor (px)", help_text="Posisi vertikal Y untuk Nomor Sertifikat (dalam pixel)")
+    cert_show_qr = models.BooleanField(default=False, verbose_name="Tampilkan QR Verifikasi", help_text="Tempel QR verifikasi keaslian pada e-sertifikat")
     cert_qr_pos_x = models.IntegerField(
         default=85,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
+        verbose_name="Posisi X QR (%)",
         help_text="Posisi horizontal X QR Verifikasi (0-100%)"
     )
-    cert_qr_pos_y = models.IntegerField(default=780, help_text="Posisi vertikal Y QR Verifikasi (dalam pixel)")
+    cert_qr_pos_y = models.IntegerField(default=780, verbose_name="Posisi Y QR (px)", help_text="Posisi vertikal Y QR Verifikasi (dalam pixel)")
     cert_font_family = models.CharField(
         max_length=50,
         default="arialbd.ttf",
@@ -570,7 +598,22 @@ class Seminar(models.Model):
             ("calibrib.ttf", "Calibri Bold"),
             ("calibri.ttf", "Calibri Regular"),
         ],
+        verbose_name="Font Nama",
         help_text="Pilihan Font untuk Nama Peserta"
+    )
+    material_file = models.FileField(
+        upload_to='seminar_materials/',
+        blank=True,
+        null=True,
+        verbose_name="File Materi",
+        help_text="Unggah file materi presentasi (PDF, PPT/PPTX, DOC/DOCX, XLS/XLSX, atau ZIP; maks. 25 MB). Otomatis ikut dikirim bersama email E-Sertifikat (lampiran langsung jika <= 5 MB, atau tautan unduh aman)."
+    )
+    material_url = models.URLField(
+        max_length=500,
+        blank=True,
+        null=True,
+        verbose_name="Link Materi (Drive / Eksternal)",
+        help_text="Opsional: tautan Google Drive / folder materi dari pemateri untuk ikut dikirim bersama email E-Sertifikat dan portal peserta."
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -605,11 +648,13 @@ class Seminar(models.Model):
 
         old_image = ''
         old_tpl = ''
+        old_material = ''
         if self.pk:
-            prev = Seminar.objects.filter(pk=self.pk).values('image', 'cert_template').first()
+            prev = Seminar.objects.filter(pk=self.pk).values('image', 'cert_template', 'material_file').first()
             if prev:
                 old_image = prev.get('image') or ''
                 old_tpl = prev.get('cert_template') or ''
+                old_material = prev.get('material_file') or ''
 
         if self.image and not getattr(self.image, '_committed', True):
             try:
@@ -629,10 +674,13 @@ class Seminar(models.Model):
 
         new_image = self.image.name if self.image else ''
         new_tpl = self.cert_template.name if self.cert_template else ''
+        new_material = self.material_file.name if self.material_file else ''
         if old_image and old_image != new_image:
             _delete_field_file_if_unused(Seminar, 'image', old_image, exclude_pk=self.pk)
         if old_tpl and old_tpl != new_tpl:
             _delete_field_file_if_unused(Seminar, 'cert_template', old_tpl, exclude_pk=self.pk)
+        if old_material and old_material != new_material:
+            _delete_field_file_if_unused(Seminar, 'material_file', old_material, exclude_pk=self.pk)
 
 
 class SeminarRegistration(models.Model):
@@ -641,17 +689,17 @@ class SeminarRegistration(models.Model):
         ('attended', 'Hadir / Diklaim'),
     ]
     seminar = models.ForeignKey(Seminar, on_delete=models.CASCADE, related_name='registrations')
-    member_id = models.CharField(max_length=50, db_index=True, help_text="NIM / Cardnumber")
-    email = models.EmailField(max_length=254, blank=True, default='', help_text="Email peserta (kosongkan untuk memakai email utama Koha; isi email baru jika email Koha tidak aktif)")
-    email_manual = models.BooleanField(default=False, help_text="Aktif jika email diubah manual oleh admin atau peserta (menggantikan email Koha)")
-    registered_at = models.DateTimeField(auto_now_add=True)
-    attended_at = models.DateTimeField(null=True, blank=True)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='registered')
+    member_id = models.CharField(max_length=50, db_index=True, verbose_name="NIM / ID Anggota", help_text="NIM / Cardnumber")
+    email = models.EmailField(max_length=254, blank=True, default='', verbose_name="Email Peserta", help_text="Email peserta (kosongkan untuk memakai email utama Koha; isi email baru jika email Koha tidak aktif)")
+    email_manual = models.BooleanField(default=False, verbose_name="Gunakan Email Manual", help_text="Aktif jika email diubah manual oleh admin atau peserta (menggantikan email Koha)")
+    registered_at = models.DateTimeField(auto_now_add=True, verbose_name="Waktu Daftar")
+    attended_at = models.DateTimeField(null=True, blank=True, verbose_name="Waktu Hadir")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='registered', verbose_name="Status Kehadiran")
     
     # E-Certificate fields
-    certificate_number = models.CharField(max_length=150, blank=True, null=True, help_text="Nomor Sertifikat Peserta")
-    certificate_pdf = models.FileField(upload_to='certificates/', blank=True, null=True, help_text="File PDF E-Sertifikat Peserta")
-    certificate_sent_at = models.DateTimeField(null=True, blank=True, help_text="Waktu e-sertifikat dikirim ke email peserta")
+    certificate_number = models.CharField(max_length=150, blank=True, null=True, verbose_name="Nomor Sertifikat", help_text="Nomor Sertifikat Peserta")
+    certificate_pdf = models.FileField(upload_to='certificates/', blank=True, null=True, verbose_name="File PDF E-Sertifikat", help_text="File PDF E-Sertifikat Peserta")
+    certificate_sent_at = models.DateTimeField(null=True, blank=True, verbose_name="Waktu Email Terkirim", help_text="Waktu e-sertifikat dikirim ke email peserta")
 
     class Meta:
         ordering = ['-registered_at']
@@ -1218,6 +1266,8 @@ def _cleanup_seminar_files(sender, instance, **kwargs):
         _delete_field_file_if_unused(Seminar, 'image', instance.image.name)
     if instance.cert_template:
         _delete_field_file_if_unused(Seminar, 'cert_template', instance.cert_template.name)
+    if instance.material_file:
+        _delete_field_file_if_unused(Seminar, 'material_file', instance.material_file.name)
 
 
 @receiver(post_delete, sender=SeminarRegistration)

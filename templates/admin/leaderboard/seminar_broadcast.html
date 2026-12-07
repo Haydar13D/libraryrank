@@ -22,7 +22,7 @@
       <label class="block text-xs font-bold uppercase tracking-wide text-base-600 dark:text-base-300 mb-2">
         Target Penerima Email
       </label>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <label class="flex items-start gap-2.5 p-3 rounded-lg border border-base-200 dark:border-base-700 cursor-pointer hover:bg-base-50 dark:hover:bg-base-800/60">
           <input type="radio" name="target" value="registered" checked class="mt-0.5">
           <div>
@@ -31,10 +31,17 @@
           </div>
         </label>
         <label class="flex items-start gap-2.5 p-3 rounded-lg border border-base-200 dark:border-base-700 cursor-pointer hover:bg-base-50 dark:hover:bg-base-800/60">
+          <input type="radio" name="target" value="attended" class="mt-0.5">
+          <div>
+            <div class="text-sm font-semibold text-base-800 dark:text-base-100">Peserta Hadir ({{ attended_count }})</div>
+            <div class="text-xs text-base-500 dark:text-base-400">Cocok untuk kirim susulan materi presentasi.</div>
+          </div>
+        </label>
+        <label class="flex items-start gap-2.5 p-3 rounded-lg border border-base-200 dark:border-base-700 cursor-pointer hover:bg-base-50 dark:hover:bg-base-800/60">
           <input type="radio" name="target" value="all" class="mt-0.5">
           <div>
             <div class="text-sm font-semibold text-base-800 dark:text-base-100">Semua Peserta ({{ total_count }})</div>
-            <div class="text-xs text-base-500 dark:text-base-400">Termasuk peserta yang sudah berstatus Hadir.</div>
+            <div class="text-xs text-base-500 dark:text-base-400">Terdaftar maupun sudah berstatus Hadir.</div>
           </div>
         </label>
       </div>
@@ -67,11 +74,21 @@
       >{{ default_message }}</textarea>
     </div>
 
-    <div class="flex items-center gap-2">
-      <input id="id_attach_ics" type="checkbox" name="attach_ics" value="1" checked>
-      <label for="id_attach_ics" class="text-sm font-medium text-base-700 dark:text-base-200 cursor-pointer">
-        Lampirkan file jadwal kalender (.ics) agar peserta bisa menyimpan jadwal ke Google Calendar / Outlook
-      </label>
+    <div class="space-y-2.5">
+      <div class="flex items-center gap-2">
+        <input id="id_attach_ics" type="checkbox" name="attach_ics" value="1" checked>
+        <label for="id_attach_ics" class="text-sm font-medium text-base-700 dark:text-base-200 cursor-pointer">
+          Lampirkan file jadwal kalender (.ics) agar peserta bisa menyimpan jadwal ke Google Calendar / Outlook
+        </label>
+      </div>
+      {% if has_material %}
+      <div class="flex items-center gap-2">
+        <input id="id_attach_material" type="checkbox" name="attach_material" value="1">
+        <label for="id_attach_material" class="text-sm font-medium text-base-700 dark:text-base-200 cursor-pointer">
+          Sertakan Materi Presentasi (tautan unduh resmi / link eksternal &amp; lampiran file bila &le; 5 MB)
+        </label>
+      </div>
+      {% endif %}
     </div>
 
     <div class="pt-2 flex items-center justify-end gap-3 border-t border-base-200 dark:border-base-800">
@@ -97,8 +114,11 @@
       const targetChecked = form.querySelector('input[name="target"]:checked');
       if (targetChecked) {
         const regCount = {{ registered_only_count|default:0 }};
+        const attCount = {{ attended_count|default:0 }};
         const totalCount = {{ total_count|default:0 }};
-        const recipientCount = targetChecked.value === 'registered' ? regCount : totalCount;
+        let recipientCount = totalCount;
+        if (targetChecked.value === 'registered') recipientCount = regCount;
+        else if (targetChecked.value === 'attended') recipientCount = attCount;
         if (recipientCount <= 0) {
           e.preventDefault();
           window.alert('Belum ada peserta pada target yang dipilih.');

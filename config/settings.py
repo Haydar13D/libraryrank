@@ -16,6 +16,7 @@ environ.Env.read_env(BASE_DIR / '.env')
 DEBUG = env.bool('DEBUG', default=False)
 SECRET_KEY = env('SECRET_KEY', default='django-insecure-change-me')
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['libraryrank.ums.ac.id', '127.0.0.1', 'localhost', 'testserver'])
+SITE_BASE_URL = env('SITE_BASE_URL', default='https://libraryrank.ums.ac.id:8002').rstrip('/')
 
 CSRF_TRUSTED_ORIGINS = [
     'https://libraryrank.ums.ac.id:8002',

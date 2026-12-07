@@ -10,6 +10,8 @@ from unfold.decorators import display, action
 from unfold.widgets import DATETIME_CLASSES
 from django.core.management import call_command
 import io
+import logging
+import os
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.template.loader import render_to_string
@@ -999,6 +1001,22 @@ class SeminarAdminForm(forms.ModelForm):
         val = self.cleaned_data.get('cert_qr_pos_y')
         return 780 if val is None else val
 
+    ALLOWED_MATERIAL_EXTS = {'.pdf', '.ppt', '.pptx', '.doc', '.docx', '.xls', '.xlsx', '.zip'}
+    MAX_MATERIAL_SIZE_BYTES = 25 * 1024 * 1024
+
+    def clean_material_file(self):
+        mat = self.cleaned_data.get('material_file')
+        if not mat or 'material_file' not in getattr(self, 'changed_data', ()):
+            return mat
+        ext = os.path.splitext(getattr(mat, 'name', '') or '')[1].lower()
+        if ext not in self.ALLOWED_MATERIAL_EXTS:
+            raise ValidationError(
+                'Format file materi tidak didukung. Gunakan PDF, PPT/PPTX, DOC/DOCX, XLS/XLSX, atau ZIP.'
+            )
+        if getattr(mat, 'size', 0) > self.MAX_MATERIAL_SIZE_BYTES:
+            raise ValidationError('Ukuran file materi maksimal 25 MB. Untuk file lebih besar, gunakan kolom Link Materi.')
+        return mat
+
 
 @admin.register(Seminar)
 class SeminarAdmin(ModelAdmin):
@@ -1047,7 +1065,8 @@ class SeminarAdmin(ModelAdmin):
             ('Waktu Pendaftaran, Poin XP & Kuota', {
                 'fields': (
                     ('registration_open', 'registration_close'),
-                    ('points_register', 'points_attend', 'max_participants'),
+                    ('points_register', 'points_attend'),
+                    'max_participants',
                 ),
             }),
             ('Kode Klaim Kehadiran', {
@@ -1061,6 +1080,13 @@ class SeminarAdmin(ModelAdmin):
                     'cert_template_preview',
                 ),
                 'description': 'Unggah file background sertifikat (PNG/JPG, disarankan A4 Landscape), lalu atur posisi X, Y, warna, dan font melalui Studio Kanvas.'
+            }),
+            ('Materi / Bahan Presentasi', {
+                'fields': (
+                    'material_file',
+                    'material_url',
+                ),
+                'description': 'Unggah file slide/materi dan/atau tautan materi dari pemateri. Materi otomatis ikut dikirim saat pengiriman email E-Sertifikat dan tersedia bagi peserta hadir di portal.'
             }),
             ('Pengaturan Lanjutan Koordinat & Tipografi (Otomatis dari Studio)', {
                 'classes': ('collapse',),
@@ -1111,6 +1137,11 @@ class SeminarAdmin(ModelAdmin):
             raise PermissionDenied
         if not seminar.cert_template:
             return HttpResponse('Template e-sertifikat belum diunggah.', status=404)
+        if not seminar.cert_template.storage.exists(seminar.cert_template.name):
+            return HttpResponse(
+                'File template e-sertifikat tidak ditemukan di server. Silakan unggah ulang gambar template.',
+                status=404,
+            )
 
         def _q_int(param, default, min_v=None, max_v=None):
             raw = request.GET.get(param)
@@ -1247,7 +1278,13 @@ class SeminarAdmin(ModelAdmin):
                 return redirect('admin:seminar_broadcast', seminar.pk)
 
             attach_ics = request.POST.get('attach_ics') in ('1', 'true', 'on')
-            qs = seminar.registrations.filter(status='registered') if target == 'registered' else seminar.registrations.all()
+            attach_material = request.POST.get('attach_material') in ('1', 'true', 'on')
+            if target == 'registered':
+                qs = seminar.registrations.filter(status='registered')
+            elif target == 'attended':
+                qs = seminar.registrations.filter(status='attended')
+            else:
+                qs = seminar.registrations.all()
             target_ids = list(qs.values_list('pk', flat=True))
             change_url = reverse('admin:leaderboard_seminar_change', args=[seminar.pk])
 
@@ -1283,6 +1320,7 @@ class SeminarAdmin(ModelAdmin):
                         subject=subject,
                         message_body=message_body,
                         attach_ics=attach_ics,
+                        attach_material=attach_material,
                         portal_url=portal_url,
                         progress_callback=_on_progress,
                         should_cancel=lambda: is_job_cancelled(job_id),
@@ -1315,6 +1353,7 @@ class SeminarAdmin(ModelAdmin):
                 subject=subject,
                 message_body=message_body,
                 attach_ics=attach_ics,
+                attach_material=attach_material,
                 portal_url=portal_url,
             )
             self.message_user(
@@ -1337,13 +1376,20 @@ class SeminarAdmin(ModelAdmin):
             f"Salam hangat,\nPanitia Perpustakaan UMS"
         )
         registered_only_count = seminar.registrations.filter(status='registered').count()
+        attended_count = seminar.registrations.filter(status='attended').count()
         total_count = seminar.registrations.count()
+        has_material = bool(
+            (seminar.material_file and seminar.material_file.name and seminar.material_file.storage.exists(seminar.material_file.name))
+            or (seminar.material_url or '').strip()
+        )
         context = {
             **self.admin_site.each_context(request),
             'seminar': seminar,
             'opts': self.model._meta,
             'registered_only_count': registered_only_count,
+            'attended_count': attended_count,
             'total_count': total_count,
+            'has_material': has_material,
             'default_subject': default_subject,
             'default_message': default_message,
         }
@@ -1551,10 +1597,15 @@ class SeminarAdmin(ModelAdmin):
 
     @display(description='Visual Designer & Live Preview Template')
     def cert_template_preview(self, obj):
-        img_url = obj.cert_template.url if (obj and obj.cert_template) else ''
+        has_cert_file = bool(
+            obj and obj.cert_template and obj.cert_template.storage.exists(obj.cert_template.name)
+        )
+        img_url = obj.cert_template.url if has_cert_file else ''
+        missing_cert_file = bool(obj and obj.cert_template and not has_cert_file)
         html = render_to_string('leaderboard/admin/cert_designer.html', {
             'obj': obj,
-            'img_url': img_url
+            'img_url': img_url,
+            'missing_cert_file': missing_cert_file,
         })
         return mark_safe(html)
 
@@ -1647,7 +1698,8 @@ class SeminarAdmin(ModelAdmin):
             )
 
         return format_html(
-            '<div style="display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">'
+            '<div style="display:inline-flex; flex-direction:column; gap:5px;">'
+            '<div style="display:flex; align-items:center; gap:5px; white-space:nowrap;">'
             '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#FFFFFF; color:#1F2937; border:1px solid #D1D5DB; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
             'Peserta</a>'
@@ -1657,10 +1709,13 @@ class SeminarAdmin(ModelAdmin):
             '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#2F3185; color:#FFFFFF; border:1px solid #23256B; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>'
             'Presensi</a>'
+            '</div>'
+            '<div style="display:flex; align-items:center; gap:5px; white-space:nowrap;">'
             '<a href="{}" title="Unduh rekap peserta & kehadiran dalam format Excel (.xlsx)" style="display:inline-flex; align-items:center; gap:4px; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; padding:5px 9px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>'
             'Excel</a>'
             '{}'
+            '</div>'
             '</div>',
             url_peserta, url_register, url_upload, url_export, cert_action_html
         )
@@ -1736,11 +1791,15 @@ class SeminarRegistrationAdminForm(forms.ModelForm):
     def clean_member_id(self):
         return (self.cleaned_data.get('member_id') or '').strip().upper()
 
+    def clean_certificate_number(self):
+        return (self.cleaned_data.get('certificate_number') or '').strip() or None
+
 
 @admin.register(SeminarRegistration)
 class SeminarRegistrationAdmin(ModelAdmin):
     form = SeminarRegistrationAdminForm
-    list_display = ('member_id', 'get_member_name', 'seminar_display', 'email_display', 'registered_at', 'attended_at', 'status_badge', 'certificate_download', 'email_sent_status')
+    list_display = ('member_id', 'get_member_name', 'seminar_display', 'email_display', 'waktu_daftar_hadir', 'status_badge', 'certificate_number', 'certificate_download', 'email_sent_status')
+    list_editable = ('certificate_number',)
     list_filter = ('status', 'seminar', 'email_manual')
     list_select_related = ('seminar',)
     ordering = ('-seminar__date', '-seminar_id', '-registered_at')
@@ -1820,11 +1879,26 @@ class SeminarRegistrationAdmin(ModelAdmin):
         obj.member_id = (obj.member_id or '').strip().upper()
         cleaned_email = (obj.email or '').strip().lower()
         obj.email = cleaned_email
+        obj.certificate_number = (obj.certificate_number or '').strip() or None
         if not cleaned_email:
             obj.email_manual = False
         elif 'email' in form.changed_data and 'email_manual' not in form.changed_data:
             obj.email_manual = True
+        cert_num_changed = change and 'certificate_number' in getattr(form, 'changed_data', ())
         super().save_model(request, obj, form, change)
+        if cert_num_changed and obj.status == 'attended' and obj.seminar.cert_template:
+            try:
+                from leaderboard.cert_utils import generate_certificate_pdf
+                generate_certificate_pdf(obj)
+            except Exception as exc:
+                logging.getLogger(__name__).warning(
+                    "Auto-regenerate PDF failed for registration %s: %s", obj.pk, exc
+                )
+                self.message_user(
+                    request,
+                    f"Nomor sertifikat {obj.member_id} tersimpan, namun regenerate PDF gagal ({exc}).",
+                    level=messages.WARNING,
+                )
 
     @display(description='Nama Koha')
     def koha_name_info(self, obj):
@@ -1882,9 +1956,30 @@ class SeminarRegistrationAdmin(ModelAdmin):
             )
         return format_html('<span class="text-xs text-base-500 dark:text-base-400">Belum Dikirim</span>')
 
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        formfield = super().formfield_for_dbfield(db_field, request, **kwargs)
+        if db_field.name == 'certificate_number' and formfield:
+            existing_style = formfield.widget.attrs.get('style', '')
+            formfield.widget.attrs['style'] = f'{existing_style} min-width: 185px;'.strip()
+            formfield.widget.attrs.setdefault('placeholder', 'Nomor sertifikat')
+        return formfield
+
+    @display(description='Waktu (Daftar / Hadir)', ordering='registered_at')
+    def waktu_daftar_hadir(self, obj):
+        reg_str = timezone.localtime(obj.registered_at).strftime('%d/%m/%y %H:%M') if obj.registered_at else '-'
+        att_str = timezone.localtime(obj.attended_at).strftime('%d/%m/%y %H:%M') if obj.attended_at else '-'
+        return format_html(
+            '<div style="font-size:11.5px; line-height:1.45; white-space:nowrap;">'
+            '<div><span style="color:#6b7280;">Daftar:</span> {}</div>'
+            '<div><span style="color:#059669; font-weight:600;">Hadir:</span> {}</div>'
+            '</div>',
+            reg_str,
+            att_str,
+        )
+
     @display(description='Status', label=True)
     def status_badge(self, obj):
-        return "Attended" if obj.status == 'attended' else "Registered"
+        return "Hadir" if obj.status == 'attended' else "Terdaftar"
 
     @display(description='Sertifikat PDF')
     def certificate_download(self, obj):

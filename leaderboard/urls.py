@@ -26,6 +26,7 @@ urlpatterns = [
 
     # Seminar & Certificate routes
     path('seminar/', views.seminar_page, name='seminar_page'),
+    path('seminar/<int:seminar_id>/materi/', views.download_seminar_material, name='seminar_material_download'),
     path('sertifikat/cek/', views.certificate_verify_page, name='certificate_verify_page'),
     path('health/', views.health_check, name='health_check'),
     path('api/seminar/list/', views.api_seminar_list, name='api_seminar_list'),

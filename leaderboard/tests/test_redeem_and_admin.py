@@ -1559,17 +1559,34 @@ class SeminarClaimCodeTests(TestCase):
                     seminar=sem, member_id='TGL001', status='attended', attended_at=now
                 )
 
-                from leaderboard.cert_utils import generate_certificate_pdf
-                generate_certificate_pdf(reg, member_name='Peserta Tanpa Nomor')
-                reg.refresh_from_db()
-                self.assertIsNone(reg.certificate_number)
+                from leaderboard.cert_utils import generate_certificate_pdf, render_certificate_pdf_bytes
+                drawn_hidden = []
+                with patch('leaderboard.cert_utils.ImageDraw.Draw') as mock_draw_cls:
+                    mock_draw = mock_draw_cls.return_value
+                    mock_draw.textbbox.return_value = (0, 0, 120, 30)
+                    mock_draw.text.side_effect = lambda pos, text, **kw: drawn_hidden.append(text)
+                    render_certificate_pdf_bytes(sem, member_name='Peserta Tersembunyi', member_id='TGL001', cert_number='UMS/LIB/2026/001')
+                self.assertNotIn('UMS/LIB/2026/001', drawn_hidden)
 
-                # Enabling cert_show_number renders & assigns certificate_number
-                sem.cert_show_number = True
-                sem.save(update_fields=['cert_show_number'])
-                generate_certificate_pdf(reg, member_name='Peserta Dengan Nomor')
+                # System still generates and stores certificate_number from template even when hidden on PDF
+                generate_certificate_pdf(reg, member_name='Peserta Tersembunyi')
                 reg.refresh_from_db()
                 self.assertEqual(reg.certificate_number, 'UMS/LIB/2026/001')
+
+                verify_resp = self.client.get('/sertifikat/cek/?nomor=UMS/LIB/2026/001')
+                self.assertEqual(verify_resp.status_code, 200)
+                self.assertIn('Sertifikat Terverifikasi Valid', verify_resp.content.decode('utf-8'))
+
+                # Enabling cert_show_number also draws the number onto PDF
+                sem.cert_show_number = True
+                sem.save(update_fields=['cert_show_number'])
+                drawn_shown = []
+                with patch('leaderboard.cert_utils.ImageDraw.Draw') as mock_draw_cls:
+                    mock_draw = mock_draw_cls.return_value
+                    mock_draw.textbbox.return_value = (0, 0, 120, 30)
+                    mock_draw.text.side_effect = lambda pos, text, **kw: drawn_shown.append(text)
+                    render_certificate_pdf_bytes(sem, member_name='Peserta Dengan Nomor', member_id='TGL001', cert_number='UMS/LIB/2026/001')
+                self.assertIn('UMS/LIB/2026/001', drawn_shown)
 
                 # Admin change page includes modal-chk-show-number and id_cert_show_number
                 admin_user = User.objects.create_superuser(username='admin_tgl', email='tgl@ums.ac.id', password='pass')
@@ -1985,6 +2002,85 @@ class SeminarSecurityQuotaAndVerifyTests(TestCase):
         self.assertEqual(prev_resp['Content-Type'], 'application/pdf')
         self.assertTrue(prev_resp.content.startswith(b'%PDF'))
 
+    def test_seminar_material_access_control_and_api_visibility(self):
+        from leaderboard.cert_utils import build_seminar_material_token
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                sem = Seminar.objects.create(
+                    title='Sem Materi Akses',
+                    speaker='Pemateri Akses',
+                    date=timezone.now() + real_timedelta(days=1),
+                    registration_open=timezone.now() - real_timedelta(days=1),
+                    registration_close=timezone.now() + real_timedelta(days=1),
+                    material_file=SimpleUploadedFile('modul_literasi.pdf', b'%PDF-1.4\nModul OK', content_type='application/pdf'),
+                    material_url='https://drive.google.com/drive/folders/modul-ok',
+                )
+                Member.objects.create(member_id='REG001', name='Peserta Terdaftar', role='student', email='reg001@ums.ac.id')
+                Member.objects.create(member_id='ATT001', name='Peserta Hadir', role='student', email='att001@ums.ac.id')
+                SeminarRegistration.objects.create(
+                    seminar=sem, member_id='REG001', email='reg001@ums.ac.id', email_manual=True, status='registered'
+                )
+                SeminarRegistration.objects.create(
+                    seminar=sem, member_id='ATT001', email='att001@ums.ac.id', email_manual=True, status='attended', attended_at=timezone.now()
+                )
+
+                mat_url = reverse('leaderboard:seminar_material_download', args=[sem.pk])
+                media_direct_url = f'/media/{sem.material_file.name}'
+
+                # 1. Anonymous blocked from direct media and download route and bad token
+                self.assertEqual(self.client.get(media_direct_url).status_code, 403)
+                self.assertEqual(self.client.get(mat_url).status_code, 403)
+                self.assertEqual(self.client.get(f'{mat_url}?token=tampered').status_code, 403)
+
+                # 2. Signed email token succeeds even without login session
+                tok = build_seminar_material_token(sem.pk)
+                tok_resp = self.client.get(f'{mat_url}?token={tok}')
+                self.assertEqual(tok_resp.status_code, 200)
+                self.assertEqual(b''.join(tok_resp.streaming_content), b'%PDF-1.4\nModul OK')
+
+                # 3. Registered-only verified user cannot access attended-only material
+                sess_reg = self.client.session
+                sess_reg['verified_seminar_nims'] = ['REG001']
+                sess_reg.save()
+                self.assertEqual(self.client.get(mat_url).status_code, 403)
+                list_reg = self.client.get('/api/seminar/list/?member_id=REG001').json()
+                row_reg = next(s for s in list_reg['seminars'] if s['id'] == sem.pk)
+                self.assertTrue(row_reg['has_material'])
+                self.assertIsNone(row_reg['material_download_url'])
+                self.assertIsNone(row_reg['material_url'])
+
+                # 4. Attended + unverified hides URLs and sets has_material_locked=True
+                anon_client = self.client.__class__()
+                list_unverified = anon_client.get('/api/seminar/list/?member_id=ATT001').json()
+                row_unv = next(s for s in list_unverified['seminars'] if s['id'] == sem.pk)
+                self.assertTrue(row_unv['has_material'])
+                self.assertTrue(row_unv['has_material_locked'])
+                self.assertIsNone(row_unv['material_download_url'])
+                self.assertIsNone(row_unv['material_url'])
+
+                # 5. Attended + verified exposes material_download_url & material_url and serves 200
+                sess_att = self.client.session
+                sess_att['verified_seminar_nims'] = ['ATT001']
+                sess_att.save()
+                list_ver = self.client.get('/api/seminar/list/?member_id=ATT001').json()
+                row_ver = next(s for s in list_ver['seminars'] if s['id'] == sem.pk)
+                self.assertEqual(row_ver['material_download_url'], mat_url)
+                self.assertEqual(row_ver['material_url'], 'https://drive.google.com/drive/folders/modul-ok')
+                self.assertFalse(row_ver['has_material_locked'])
+
+                dl_resp = self.client.get(mat_url)
+                self.assertEqual(dl_resp.status_code, 200)
+                self.assertEqual(b''.join(dl_resp.streaming_content), b'%PDF-1.4\nModul OK')
+
+                # 6. Staff user can access both route and /media/seminar_materials/
+                self.client.force_login(self.admin)
+                self.assertEqual(self.client.get(media_direct_url).status_code, 200)
+                staff_dl = self.client.get(mat_url)
+                self.assertEqual(staff_dl.status_code, 200)
+                b''.join(staff_dl.streaming_content)
+
+
     def test_quota_enforcement_ics_and_health(self):
         Member.objects.create(member_id='L200231011', name='Peserta Satu', role='student', email='p1@student.ums.ac.id')
         Member.objects.create(member_id='L200231012', name='Peserta Dua', role='student', email='p2@student.ums.ac.id')
@@ -2202,6 +2298,58 @@ class SeminarSecurityQuotaAndVerifyTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ['pendaftar@ums.ac.id'])
         self.assertEqual(mail.outbox[0].attachments[0][0], f'seminar-{self.seminar.pk}.ics')
+
+    def test_seminar_broadcast_attended_with_material_without_cert_template(self):
+        from leaderboard.cert_utils import build_seminar_material_download_url
+
+        now = timezone.now()
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                sem = Seminar.objects.create(
+                    title='Diskusi Tanpa Sertifikat',
+                    speaker='Pemateri Diskusi',
+                    date=now + real_timedelta(days=1),
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                    material_file=SimpleUploadedFile('handout.pdf', b'%PDF-1.4\nHandout', content_type='application/pdf'),
+                    material_url='https://drive.google.com/drive/folders/handout',
+                )
+                SeminarRegistration.objects.create(
+                    seminar=sem, member_id='BC001', email='bc1@ums.ac.id', email_manual=True, status='registered'
+                )
+                SeminarRegistration.objects.create(
+                    seminar=sem, member_id='BC002', email='bc2@ums.ac.id', email_manual=True, status='attended', attended_at=now
+                )
+
+                bc_url = reverse('admin:seminar_broadcast', args=[sem.pk])
+                self.client.force_login(self.admin)
+                html = self.client.get(bc_url).content.decode('utf-8')
+                self.assertIn('name="target" value="attended"', html)
+                self.assertIn('id="id_attach_material"', html)
+
+                mail.outbox.clear()
+                with patch('leaderboard.admin.launch_job_thread', side_effect=AdminBatchProgressJobTests._run_inline), \
+                     patch('leaderboard.cert_utils.resolve_koha_borrower_contact', return_value=('Peserta Diskusi', None)):
+                    resp = self.client.post(
+                        bc_url,
+                        data={
+                            'target': 'attended',
+                            'subject': 'Materi Diskusi',
+                            'message': 'Terima kasih sudah mengikuti diskusi.',
+                            'attach_material': '1',
+                        },
+                        HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+                    )
+                self.assertEqual(resp.status_code, 200)
+                job_id = resp.json()['job_id']
+                job = self.client.get(f'/api/admin/jobs/{job_id}/').json()['job']
+                self.assertEqual(job['status'], 'done')
+                self.assertEqual(job['succeeded'], 1)
+                self.assertEqual(len(mail.outbox), 1)
+                self.assertEqual(mail.outbox[0].to, ['bc2@ums.ac.id'])
+                self.assertEqual(mail.outbox[0].attachments[0][0], 'handout.pdf')
+                self.assertIn(build_seminar_material_download_url(sem.pk), mail.outbox[0].body)
+                self.assertIn('https://drive.google.com/drive/folders/handout', mail.outbox[0].body)
 
 
 class PointTransactionAdminGroupingTests(TestCase):
@@ -2448,9 +2596,254 @@ class SeminarMediaCompressionAndCleanupTests(TestCase):
                 reward.delete()
                 self.assertFalse(default_storage.exists(rw_path))
 
+    def test_preview_certificate_handles_missing_template_file_cleanly(self):
+        from django.core.files.storage import default_storage
 
+        admin_user = User.objects.create_superuser('admin_cert_miss', 'acm@test.local', 'pass1234')
+        self.client.force_login(admin_user)
+        now = timezone.now()
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                sem = Seminar.objects.create(
+                    title='Sem Cert Preview Guard',
+                    speaker='Spk',
+                    date=now,
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                    cert_template=self._make_png((2000, 1414), 'tpl_guard.png'),
+                )
+                preview_url = reverse('admin:preview_seminar_certificate', args=[sem.pk])
+                ok_resp = self.client.get(
+                    f'{preview_url}?name_x=46&name_y=369&nim_x=50&nim_y=630&number_x=52&number_y=221'
+                    '&font_size=52&color=%231e293b&font_family=arialbd.ttf&show_nim=0&show_number=1'
+                    '&number_tpl=UMS%2FLIB-SEM%2F2026%2F%7Bnum%3A03d%7D&show_qr=0&qr_x=85&qr_y=780'
+                )
+                self.assertEqual(ok_resp.status_code, 200)
+                self.assertEqual(ok_resp['Content-Type'], 'application/pdf')
 
+                default_storage.delete(sem.cert_template.name)
+                miss_resp = self.client.get(preview_url)
+                self.assertEqual(miss_resp.status_code, 404)
+                self.assertIn('tidak ditemukan di server', miss_resp.content.decode('utf-8'))
 
+                change_resp = self.client.get(reverse('admin:leaderboard_seminar_change', args=[sem.pk]))
+                self.assertEqual(change_resp.status_code, 200)
+                html = change_resp.content.decode('utf-8')
+                self.assertIn('File template sertifikat tidak ditemukan di server.', html)
+                self.assertNotIn('id="btn-preview-real-pdf"', html)
+
+    def test_manual_certificate_number_preserved_in_email_verify_and_list_editable(self):
+        from django.conf import settings
+        from django.core import mail
+        from urllib.parse import quote
+        from leaderboard.cert_utils import generate_certificate_pdf, send_certificate_email
+
+        admin_user = User.objects.create_superuser('admin_manual_cert', 'amc@test.local', 'pass1234')
+        self.client.force_login(admin_user)
+        now = timezone.now()
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(
+                MEDIA_ROOT=tmp_media,
+                EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+            ):
+                sem = Seminar.objects.create(
+                    title='Sem Nomor Manual',
+                    speaker='Spk Manual',
+                    date=now,
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                    cert_template=self._make_png((2000, 1414), 'tpl_manual.png'),
+                    cert_show_number=False,
+                    cert_number_template='UMS/AUTO/{num:03d}',
+                )
+                Member.objects.create(member_id='MNL001', name='Peserta Manual', role='student', email='mnl@ums.ac.id')
+                reg = SeminarRegistration.objects.create(
+                    seminar=sem,
+                    member_id='MNL001',
+                    email='mnl@ums.ac.id',
+                    email_manual=True,
+                    status='attended',
+                    attended_at=now,
+                    certificate_number='042/PERPUS/UMS/2026',
+                )
+
+                with patch('leaderboard.cert_utils.resolve_koha_borrower_contact', return_value=('Peserta Manual', 'mnl@ums.ac.id')):
+                    generate_certificate_pdf(reg, member_name='Peserta Manual')
+                    reg.refresh_from_db()
+                    self.assertEqual(reg.certificate_number, '042/PERPUS/UMS/2026')
+                    first_pdf_size = reg.certificate_pdf.size
+
+                    mail.outbox.clear()
+                    sent_ok = send_certificate_email(reg, member_name='Peserta Manual', target_email='mnl@ums.ac.id')
+                    self.assertTrue(sent_ok)
+                    self.assertEqual(len(mail.outbox), 1)
+                    self.assertIn('Nomor Sertifikat: 042/PERPUS/UMS/2026', mail.outbox[0].body)
+                    expected_verify_url = f"{settings.SITE_BASE_URL}/sertifikat/cek/?nomor={quote('042/PERPUS/UMS/2026', safe='')}"
+                    self.assertIn(expected_verify_url, mail.outbox[0].body)
+
+                    v_resp = self.client.get(f"/sertifikat/cek/?nomor={quote('042/PERPUS/UMS/2026', safe='')}")
+                    self.assertEqual(v_resp.status_code, 200)
+                    self.assertIn('Sertifikat Terverifikasi Valid', v_resp.content.decode('utf-8'))
+
+                    changelist_url = reverse('admin:leaderboard_seminarregistration_changelist') + f'?seminar__id__exact={sem.pk}'
+                    cl_get = self.client.get(changelist_url)
+                    self.assertEqual(cl_get.status_code, 200)
+                    cl_html = cl_get.content.decode('utf-8')
+                    self.assertIn('form-0-certificate_number', cl_html)
+                    self.assertIn('Waktu (Daftar / Hadir)', cl_html)
+                    self.assertIn('Nomor Sertifikat', cl_html)
+
+                    cl_post = self.client.post(changelist_url, {
+                        'action': '',
+                        'index': '0',
+                        '_save': 'Save',
+                        'form-TOTAL_FORMS': '1',
+                        'form-INITIAL_FORMS': '1',
+                        'form-MIN_NUM_FORMS': '0',
+                        'form-MAX_NUM_FORMS': '1000',
+                        'form-0-id': str(reg.pk),
+                        'form-0-certificate_number': '099/REV/UMS/2026',
+                    })
+                    self.assertIn(cl_post.status_code, (200, 302))
+                    reg.refresh_from_db()
+                    self.assertEqual(reg.certificate_number, '099/REV/UMS/2026')
+                    self.assertTrue(bool(reg.certificate_pdf))
+                    self.assertGreater(first_pdf_size, 0)
+
+    def test_seminar_material_upload_validation_and_orphan_cleanup(self):
+        from django.core.files.storage import default_storage
+        from leaderboard.admin import SeminarAdminForm
+
+        now = timezone.now()
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                pdf_v1 = SimpleUploadedFile('materi_v1.pdf', b'%PDF-1.4\nSlide 1', content_type='application/pdf')
+                sem = Seminar.objects.create(
+                    title='Sem Materi Cleanup',
+                    speaker='Pemateri',
+                    date=now,
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                    material_file=pdf_v1,
+                    material_url='https://drive.google.com/drive/folders/abc123',
+                )
+                self.assertTrue(sem.material_file.name.startswith('seminar_materials/'))
+                old_mat_name = sem.material_file.name
+                self.assertTrue(default_storage.exists(old_mat_name))
+
+                pdf_v2 = SimpleUploadedFile('materi_v2.pptx', b'PK\x03\x04slide2', content_type='application/vnd.openxmlformats-officedocument.presentationml.presentation')
+                sem.material_file = pdf_v2
+                sem.save()
+                self.assertNotEqual(sem.material_file.name, old_mat_name)
+                self.assertFalse(default_storage.exists(old_mat_name))
+                new_mat_name = sem.material_file.name
+                self.assertTrue(default_storage.exists(new_mat_name))
+
+                # Admin form validation rejects disallowed extension and >25MB
+                base_data = {
+                    'title': 'Form Materi Test',
+                    'category': 'seminar',
+                    'event_mode': 'offline',
+                    'speaker': 'Pembicara',
+                    'location': 'Ruang Seminar',
+                    'date_0': timezone.localtime(now).strftime('%Y-%m-%d'),
+                    'date_1': '09:00',
+                    'registration_open_0': timezone.localtime(now - real_timedelta(days=1)).strftime('%Y-%m-%d'),
+                    'registration_open_1': '08:00',
+                    'registration_close_0': timezone.localtime(now + real_timedelta(days=1)).strftime('%Y-%m-%d'),
+                    'registration_close_1': '17:00',
+                    'points_register': 2,
+                    'points_attend': 15,
+                    'cert_font_family': 'arialbd.ttf',
+                    'cert_name_font_size': 52,
+                    'cert_name_color': '#1e293b',
+                    'cert_name_pos_x': 50,
+                    'cert_name_pos_y': 560,
+                    'cert_nim_pos_x': 50,
+                    'cert_nim_pos_y': 630,
+                    'cert_number_pos_x': 50,
+                    'cert_number_pos_y': 320,
+                }
+                bad_ext_form = SeminarAdminForm(
+                    data=base_data,
+                    files={'material_file': SimpleUploadedFile('malware.html', b'<script>alert(1)</script>', content_type='text/html')},
+                )
+                self.assertFalse(bad_ext_form.is_valid())
+                self.assertIn('material_file', bad_ext_form.errors)
+
+                big_file = SimpleUploadedFile('giant.pdf', b'%PDF-1.4\n', content_type='application/pdf')
+                big_file.size = 26 * 1024 * 1024
+                big_form = SeminarAdminForm(data=base_data, files={'material_file': big_file})
+                self.assertFalse(big_form.is_valid())
+                self.assertIn('material_file', big_form.errors)
+
+                sem.delete()
+                self.assertFalse(default_storage.exists(new_mat_name))
+
+    def test_send_certificate_email_attaches_small_material_and_links_large(self):
+        from django.conf import settings
+        from django.core import mail
+        from leaderboard.cert_utils import (
+            build_seminar_material_download_url,
+            send_certificate_email,
+        )
+
+        now = timezone.now()
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(
+                MEDIA_ROOT=tmp_media,
+                EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+            ):
+                sem = Seminar.objects.create(
+                    title='Sem Materi Email',
+                    speaker='Pemateri Uji',
+                    date=now,
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                    cert_template=self._make_png((2000, 1414), 'tpl_mat.png'),
+                    cert_number_template='UMS/MAT/2026/{num:03d}',
+                    material_file=SimpleUploadedFile('slide_kecil.pdf', b'%PDF-1.4\nSmall slide', content_type='application/pdf'),
+                    material_url='https://drive.google.com/drive/folders/materi-ums',
+                )
+                Member.objects.create(member_id='MAT001', name='Peserta Materi', role='student', email='mat@ums.ac.id')
+                reg = SeminarRegistration.objects.create(
+                    seminar=sem,
+                    member_id='MAT001',
+                    email='mat@ums.ac.id',
+                    email_manual=True,
+                    status='attended',
+                    attended_at=now,
+                )
+
+                with patch('leaderboard.cert_utils.resolve_koha_borrower_contact', return_value=('Peserta Materi', 'mat@ums.ac.id')):
+                    mail.outbox.clear()
+                    ok = send_certificate_email(reg, member_name='Peserta Materi', target_email='mat@ums.ac.id')
+                    self.assertTrue(ok)
+                    self.assertEqual(len(mail.outbox), 1)
+                    msg = mail.outbox[0]
+                    # 2 attachments: certificate PDF + small material file
+                    self.assertEqual(len(msg.attachments), 2)
+                    att_names = [a[0] for a in msg.attachments]
+                    self.assertTrue(any(n.startswith('Sertifikat_MAT001') for n in att_names))
+                    self.assertIn('slide_kecil.pdf', att_names)
+                    expected_url = build_seminar_material_download_url(sem.pk)
+                    self.assertTrue(expected_url.startswith(settings.SITE_BASE_URL))
+                    self.assertIn(expected_url, msg.body)
+                    self.assertIn('https://drive.google.com/drive/folders/materi-ums', msg.body)
+
+                    # > 5 MB material should NOT attach to email, only link in body
+                    mail.outbox.clear()
+                    large_bytes = b'%PDF-1.4\n' + (b'A' * (5 * 1024 * 1024 + 100))
+                    sem.material_file = SimpleUploadedFile('slide_besar.pdf', large_bytes, content_type='application/pdf')
+                    sem.save()
+                    reg.refresh_from_db()
+                    ok2 = send_certificate_email(reg, member_name='Peserta Materi', target_email='mat@ums.ac.id')
+                    self.assertTrue(ok2)
+                    self.assertEqual(len(mail.outbox), 1)
+                    msg2 = mail.outbox[0]
+                    self.assertEqual(len(msg2.attachments), 1)
+                    self.assertTrue(msg2.attachments[0][0].startswith('Sertifikat_MAT001'))
+                    self.assertIn(build_seminar_material_download_url(sem.pk), msg2.body)
 
 
 

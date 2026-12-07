@@ -272,12 +272,13 @@ def generate_certificate_pdf(registration, member_name=None):
                 .values_list('certificate_number', flat=True)
             )
             seq = len(existing_numbers) + 1
+            local_sem_dt = timezone.localtime(seminar.date) if seminar.date and timezone.is_aware(seminar.date) else seminar.date
             while True:
                 fmt_kwargs = {
                     'num': seq,
-                    'year': seminar.date.strftime('%Y'),
-                    'month': seminar.date.strftime('%m'),
-                    'day': seminar.date.strftime('%d'),
+                    'year': local_sem_dt.strftime('%Y') if local_sem_dt else '',
+                    'month': local_sem_dt.strftime('%m') if local_sem_dt else '',
+                    'day': local_sem_dt.strftime('%d') if local_sem_dt else '',
                     'nim': registration.member_id,
                 }
                 candidate = seminar.cert_number_template.format(**fmt_kwargs)
@@ -305,6 +306,10 @@ def generate_certificate_pdf(registration, member_name=None):
         return None
 
     filename = f"Sertifikat_{registration.member_id}_{registration.seminar_id}.pdf"
+    old_pdf = registration.certificate_pdf.name if registration.certificate_pdf else ''
+    if old_pdf:
+        from leaderboard.models import SeminarRegistration, _delete_field_file_if_unused
+        _delete_field_file_if_unused(SeminarRegistration, 'certificate_pdf', old_pdf, exclude_pk=registration.pk)
     registration.certificate_pdf.save(filename, ContentFile(pdf_bytes), save=True)
     return pdf_bytes
 
@@ -334,6 +339,7 @@ def send_certificate_email(registration, member_name=None, target_email=None, co
         logger.warning(f"Cannot send email: Failed to generate certificate for {registration.id}")
         return False
 
+    local_sem_date = timezone.localtime(seminar.date) if seminar.date and timezone.is_aware(seminar.date) else seminar.date
     subject = f"Sertifikat Kegiatan: {seminar.title}"
     body = (
         f"Halo {resolved_name},\n\n"
@@ -341,7 +347,7 @@ def send_certificate_email(registration, member_name=None, target_email=None, co
         f"Berikut kami kirimkan e-sertifikat keikutsertaan Anda.\n\n"
         f"Detail Kegiatan:\n"
         f"- Narasumber: {seminar.speaker}\n"
-        f"- Tanggal: {seminar.date.strftime('%d %B %Y')}\n"
+        f"- Tanggal: {local_sem_date.strftime('%d %B %Y')}\n"
         f"- Status: Kehadiran Terverifikasi (+{seminar.points_attend} XP)\n\n"
         f"Salam Hangat,\n"
         f"Perpustakaan Universitas Muhammadiyah Surakarta"

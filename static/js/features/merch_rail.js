@@ -58,9 +58,26 @@ export function initMerchRail({ onSelectReward }) {
   document.getElementById('btnWalletRedeem')?.addEventListener('click', openCatalog);
   document.querySelector('.arena-merch-all')?.addEventListener('click', openCatalog);
 
+  const syncCatalogStock = (rewards) => {
+    const track = document.getElementById('merchCarouselTrack');
+    if (!track || !Array.isArray(rewards) || !rewards.length) return;
+    const rewardMap = new Map(rewards.map((r) => [String(r.id), r]));
+    track.querySelectorAll('.merch-slide').forEach((slide) => {
+      const r = rewardMap.get(String(slide.dataset.id));
+      if (!r) return;
+      slide.dataset.stock = String(r.stock);
+      slide.dataset.cost = String(r.points_cost);
+      const stockEl = slide.querySelector('.merch-stock');
+      if (stockEl) stockEl.textContent = `Tersedia: ${r.stock} unit`;
+      const costEl = slide.querySelector('.merch-cost');
+      if (costEl) costEl.textContent = `${Number(r.points_cost).toLocaleString()} XP`;
+    });
+  };
+
   window.addEventListener('librank:walletloaded', (e) => {
     const { spendableXP = 0, rewards = [] } = e.detail || {};
     renderQuickMerchForWallet(quickList, spendableXP, rewards);
+    syncCatalogStock(rewards);
   });
 
   if (window.__librankWallet) {
@@ -69,6 +86,9 @@ export function initMerchRail({ onSelectReward }) {
       window.__librankWallet.spendableXP ?? 0,
       window.__librankWallet.rewards || [],
     );
+    syncCatalogStock(window.__librankWallet.rewards || []);
+  } else if (window.__librankWalletFailed && quickList && quickList.querySelector('.arena-merch-empty')) {
+    quickList.innerHTML = '<div class="arena-merch-empty">Gagal memeriksa saldo. Lihat semua pilihan di Katalog Merchandise di bawah.</div>';
   }
 
   window.addEventListener('librank:walletfailed', () => {

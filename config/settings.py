@@ -95,7 +95,7 @@ DATABASES = {
         'NAME':     env('DB_NAME',     default='libraryrank_db'),
         'USER':     env('DB_USER',     default='libraryrank_user'),
         'PASSWORD': env('DB_PASSWORD', default=''),
-        'HOST':     env('DB_HOST',     default='[IP_ADDRESS]'),
+        'HOST':     env('DB_HOST',     default='127.0.0.1'),
         'PORT':     env('DB_PORT',     default='3306'),
         'OPTIONS': {
             'charset': 'utf8mb4',
@@ -181,6 +181,7 @@ LOGOUT_REDIRECT_URL = '/admin/login/'
 
 # Nonaktifkan header COOP agar tidak memunculkan warning di console browser saat berjalan via HTTP (non-HTTPS)
 SECURE_CROSS_ORIGIN_OPENER_POLICY = None
+TRUSTED_PROXY_IPS = env.list('TRUSTED_PROXY_IPS', default=['127.0.0.1', '::1', '172.17.0.1', '172.18.0.1', '172.19.0.1'])
 
 # ─────────────────────────────────────────────────────────────
 # KOHA SYNC — patron category → role mapping
@@ -221,13 +222,13 @@ CACHES = {
         'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
         'LOCATION': os.path.join(tempfile.gettempdir(), 'libraryrank_jobs_cache'),
         'OPTIONS': {
-            'MAX_ENTRIES': 500,
+            'MAX_ENTRIES': 5000,
         },
     },
 }
 
 # ─────────────────────────────────────────────────────────────
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'id'
 TIME_ZONE     = 'Asia/Jakarta'
 USE_I18N      = True
 USE_TZ        = True
@@ -235,7 +236,14 @@ USE_TZ        = True
 STATIC_URL       = '/static/'
 STATIC_ROOT      = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+    },
+}
 
 MEDIA_URL  = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
@@ -262,7 +270,6 @@ UNFOLD = {
     'SITE_SUBHEADER': 'UPT Perpustakaan UMS',
     'SITE_URL': '/',
     'DASHBOARD_CALLBACK': 'leaderboard.dashboard.dashboard_callback',
-    'SITE_SYMBOL': 'local_library',
     'SITE_FAVICONS': [
         {'rel': 'icon', 'sizes': '32x32', 'type': 'image/png', 'href': UNFOLD_LOGO_DARK},
         {'rel': 'apple-touch-icon', 'sizes': '180x180', 'type': 'image/png', 'href': UNFOLD_LOGO_DARK},
@@ -426,7 +433,6 @@ UNFOLD = {
 # MONKEY PATCH FOR DJANGO 5.0 + UNFOLD NESTED CONTEXT BUG
 # Fixes "ValueError: dictionary update sequence element #0 has length 8; 2 is required"
 # -----------------------------------------------------------------------------
-import django
 from django.template.context import BaseContext
 
 _original_flatten = BaseContext.flatten

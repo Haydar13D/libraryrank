@@ -288,6 +288,8 @@ async function loadSeminars() {
 
   if (nim) {
     localStorage.setItem('seminar_nim', nim);
+  } else {
+    localStorage.removeItem('seminar_nim');
   }
 
   const container = document.getElementById('seminarContainer');
@@ -454,7 +456,7 @@ function openQuickClaimModal(seminarId, seminarTitle, points) {
 
   if (idEl) idEl.value = seminarId;
   if (titleEl) titleEl.textContent = seminarTitle;
-  if (btnTextEl) btnTextEl.textContent = `Klaim Kehadiran (+${points || 15} XP)`;
+  if (btnTextEl) btnTextEl.textContent = `Klaim Kehadiran (+${points ?? 15} XP)`;
 
   const activeNim = (document.getElementById('nimInput')?.value || localStorage.getItem('seminar_nim') || '').trim();
   if (nimEl) nimEl.value = activeNim;
@@ -613,7 +615,7 @@ function openVerifyOwnerModal(seminarTitle) {
   const nimEl = document.getElementById('verifyNim');
   const emailEl = document.getElementById('verifyEmail');
 
-  const activeNim = (document.getElementById('nimInput')?.value || localStorage.getItem('seminar_nim') || '').trim().toUpperCase();
+  const activeNim = (currentMemberInfo?.member_id || document.getElementById('nimInput')?.value || localStorage.getItem('seminar_nim') || '').trim().toUpperCase();
   if (!activeNim) {
     showToast(ICONS.alertCircle(20, 'var(--gold)'), 'Masukkan NIM terlebih dahulu pada kolom Cek Status.', 3000);
     return;
@@ -822,6 +824,7 @@ function bindEvents() {
       const val = regNimInput.value.trim();
       if (!val) {
         if (regEmailInput) regEmailInput.value = '';
+        _applyRegEmailLookupState();
         return;
       }
       debounceTimer = setTimeout(() => lookupKohaEmail(val), 350);
@@ -835,10 +838,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const auth = getAuthUser();
 
   if (nimInput) {
-    if (savedNim) {
-      nimInput.value = savedNim;
-    } else if (auth.isAuthenticated && auth.memberId) {
+    if (auth.isAuthenticated && auth.memberId) {
       nimInput.value = auth.memberId;
+      localStorage.setItem('seminar_nim', auth.memberId);
+    } else if (savedNim) {
+      nimInput.value = savedNim;
     }
   }
 

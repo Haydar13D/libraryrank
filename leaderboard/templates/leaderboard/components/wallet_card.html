@@ -10,7 +10,7 @@
         {% if auth_member_data.memberId %}{{ auth_member_data.memberId }}{% else %}Akun SSO UMS{% endif %}
       </div>
     </div>
-    <span class="wallet-rank-pill" id="walletRankPill">{{ auth_member_data.role|default:"Civitas"|title }}</span>
+    <span class="wallet-rank-pill" id="walletRankPill">{% with r=auth_member_data.role %}{% if r == 'student' %}Mahasiswa{% elif r == 'lecturer' %}Dosen{% elif r == 'staff' %}Tendik / Staf{% elif r == 'librarian' %}Pustakawan{% else %}Civitas{% endif %}{% endwith %}</span>
   </div>
 
   <div class="wallet-metrics-grid">
@@ -29,7 +29,7 @@
   <div class="wallet-actions-row">
     <button type="button" class="wallet-btn wallet-btn--ghost" id="btnWalletClaims">
       {% ui_icon 'gift' 14 2 %}
-      Kupon Saya{% if coupon_count %} ({{ coupon_count }}){% endif %}
+      Kupon Saya<span id="walletClaimsCount">{% if coupon_count %} ({{ coupon_count }}){% endif %}</span>
     </button>
     <button type="button" class="wallet-btn wallet-btn--primary" id="btnWalletRedeem">
       Tukar Merchandise

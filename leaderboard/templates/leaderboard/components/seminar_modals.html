@@ -1,6 +1,6 @@
 {% load ui_tags %}
 <!-- REGISTRATION MODAL -->
-<div class="modal-overlay" id="seminarRegOverlay">
+<div class="modal-overlay" id="seminarRegOverlay" role="dialog" aria-modal="true" aria-label="Formulir Pendaftaran Acara">
   <div class="sem-modal-box">
     <button type="button" id="btnCloseRegModal" class="sem-modal-close" aria-label="Tutup">
       {% ui_icon 'close' 16 2 %}
@@ -19,12 +19,12 @@
       <input type="hidden" id="regSeminarId">
 
       <div>
-        <label class="sem-form-label">NIM / UNIID</label>
+        <label class="sem-form-label" for="regNim">NIM / UNIID</label>
         <input type="text" id="regNim" required placeholder="Contoh: L200230051" class="sem-form-input" autocomplete="off">
       </div>
 
       <div>
-        <label class="sem-form-label">Email Aktif / Pengiriman E-Sertifikat</label>
+        <label class="sem-form-label" for="regEmail">Email Aktif / Pengiriman E-Sertifikat</label>
         <input type="email" id="regEmail" required placeholder="nama@student.ums.ac.id" class="sem-form-input" autocomplete="off">
         <span id="regEmailHint" class="sem-modal-hint">
           Jika email Koha sudah tersedia dan masih aktif, Anda dapat memakainya atau langsung menggantinya dengan email aktif Anda sendiri.
@@ -39,7 +39,7 @@
 </div>
 
 <!-- QUICK CLAIM MODAL (DIRECT FROM CARD) -->
-<div class="modal-overlay" id="seminarClaimOverlay">
+<div class="modal-overlay" id="seminarClaimOverlay" role="dialog" aria-modal="true" aria-label="Klaim Kehadiran dan E-Sertifikat">
   <div class="sem-modal-box sem-modal-box--sm">
     <button type="button" id="btnCloseClaimModal" class="sem-modal-close" aria-label="Tutup">
       {% ui_icon 'close' 16 2 %}
@@ -80,7 +80,7 @@
 </div>
 
 <!-- OWNER EMAIL VERIFICATION MODAL -->
-<div class="modal-overlay" id="seminarVerifyOverlay">
+<div class="modal-overlay" id="seminarVerifyOverlay" role="dialog" aria-modal="true" aria-label="Verifikasi Pemilik NIM">
   <div class="sem-modal-box sem-modal-box--sm">
     <button type="button" id="btnCloseVerifyModal" class="sem-modal-close" aria-label="Tutup">
       {% ui_icon 'close' 16 2 %}
@@ -99,12 +99,12 @@
 
     <form id="verifyOwnerForm" class="sem-modal-form">
       <div>
-        <label class="sem-form-label">NIM / UNIID</label>
+        <label class="sem-form-label" for="verifyNim">NIM / UNIID</label>
         <input type="text" id="verifyNim" required readonly class="sem-form-input" autocomplete="off">
       </div>
 
       <div>
-        <label class="sem-form-label">Email Terdaftar (Koha / Pendaftaran)</label>
+        <label class="sem-form-label" for="verifyEmail">Email Terdaftar (Koha / Pendaftaran)</label>
         <input type="email" id="verifyEmail" required placeholder="nama@student.ums.ac.id" class="sem-form-input" autocomplete="email">
         <span class="sem-modal-hint">
           Verifikasi hanya dilakukan sekali per sesi browser selama Anda belum berganti NIM.
@@ -120,7 +120,7 @@
 </div>
 
 <!-- EDIT SEMINAR EMAIL MODAL (VERIFIED PARTICIPANT) -->
-<div class="modal-overlay" id="seminarEditEmailOverlay">
+<div class="modal-overlay" id="seminarEditEmailOverlay" role="dialog" aria-modal="true" aria-label="Ganti Email Seminar">
   <div class="sem-modal-box sem-modal-box--sm">
     <button type="button" id="btnCloseEditEmailModal" class="sem-modal-close" aria-label="Tutup">
       {% ui_icon 'close' 16 2 %}
@@ -139,12 +139,12 @@
 
     <form id="editSeminarEmailForm" class="sem-modal-form">
       <div>
-        <label class="sem-form-label">NIM / UNIID</label>
+        <label class="sem-form-label" for="editEmailNim">NIM / UNIID</label>
         <input type="text" id="editEmailNim" required readonly class="sem-form-input" autocomplete="off">
       </div>
 
       <div>
-        <label class="sem-form-label">Email Aktif Baru</label>
+        <label class="sem-form-label" for="editEmailInput">Email Aktif Baru</label>
         <input type="email" id="editEmailInput" required placeholder="nama@email-aktif.ac.id" class="sem-form-input" autocomplete="email">
       </div>
 

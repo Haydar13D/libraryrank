@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from leaderboard.context_processors import cas_settings
 from leaderboard.models import (
+    APIKey,
     SEMINAR_CLAIM_CODE_CHARS,
     Faculty,
     LeaderboardConfig,
@@ -568,7 +569,8 @@ class AdminClaimAndConfigTests(TestCase):
 
         cache.set('admin_test_cache_key', 'warm', 300)
         url = reverse('admin:process_redemption_claim', args=[claim.id])
-        resp = self.client.get(url)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        resp = self.client.post(url)
 
         self.assertEqual(resp.status_code, 302)
         claim.refresh_from_db()
@@ -600,7 +602,8 @@ class AdminClaimAndConfigTests(TestCase):
 
         cache.set('admin_reject_cache_key', 'warm', 300)
         url = reverse('admin:reject_redemption_claim', args=[claim.id])
-        resp = self.client.get(url)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        resp = self.client.post(url)
 
         self.assertEqual(resp.status_code, 302)
         claim.refresh_from_db()
@@ -663,14 +666,15 @@ class AdminClaimAndConfigTests(TestCase):
 
         cache.set('admin_wallet_reset_cache_key', 'warm', 300)
         url = reverse('admin:leaderboard_config_reset_wallet_today')
-        resp = self.client.get(url)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        resp = self.client.post(url)
 
         self.assertEqual(resp.status_code, 302)
         config.refresh_from_db()
         self.assertEqual(config.reset_mode, 'manual')
         self.assertEqual(config.manual_reset_date, date(2026, 9, 15))
         self.assertEqual(config.wallet_reset_mode, 'manual')
-        self.assertEqual(config.wallet_manual_reset_date, date.today())
+        self.assertEqual(config.wallet_manual_reset_date, timezone.localdate())
         self.assertIsNone(cache.get('admin_wallet_reset_cache_key'))
 
     def test_admin_quick_auto_yearly_wallet_and_changeform_dual_cards(self):
@@ -683,7 +687,8 @@ class AdminClaimAndConfigTests(TestCase):
 
         cache.set('admin_wallet_auto_cache_key', 'warm', 300)
         url = reverse('admin:leaderboard_config_auto_yearly_wallet')
-        resp = self.client.get(url)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        resp = self.client.post(url)
 
         self.assertEqual(resp.status_code, 302)
         config.refresh_from_db()
@@ -714,9 +719,9 @@ class AdminClaimAndConfigTests(TestCase):
         reject_url = reverse('admin:reject_redemption_claim', args=[claim.id])
         process_url = reverse('admin:process_redemption_claim', args=[claim.id])
 
-        self.client.get(reject_url)
-        self.client.get(reject_url)
-        self.client.get(process_url)
+        self.client.post(reject_url)
+        self.client.post(reject_url)
+        self.client.post(process_url)
 
         claim.refresh_from_db()
         reward.refresh_from_db()
@@ -921,7 +926,8 @@ class SeminarClaimCodeTests(TestCase):
         self.assertIn(toggle_url, changelist.content.decode('utf-8'))
         self.assertFalse(sem.claim_code_active)
 
-        toggle_resp = self.client.get(toggle_url)
+        self.assertEqual(self.client.get(toggle_url).status_code, 405)
+        toggle_resp = self.client.post(toggle_url)
         self.assertEqual(toggle_resp.status_code, 302)
         sem.refresh_from_db()
         self.assertTrue(sem.claim_code_active)
@@ -954,7 +960,7 @@ class SeminarClaimCodeTests(TestCase):
         )
         self.assertEqual(invalid_post.status_code, 200)
         err_html = invalid_post.content.decode('utf-8')
-        self.assertIn('Please correct the errors below.', err_html)
+        self.assertIn('Harap perbaiki kesalahan dibawah.', err_html)
         self.assertIn('href="#id_speaker"', err_html)
         self.assertIn('href="#id_date"', err_html)
 
@@ -1029,8 +1035,9 @@ class SeminarClaimCodeTests(TestCase):
                     self.assertIn(send_url, changelist.content.decode('utf-8'))
                     self.assertIn('Kirim Sertifikat (2)', changelist.content.decode('utf-8'))
 
-                    # 3. Clicking Kirim Sertifikat sends email to Koha primary email with merged firstname+surname, skips reg2
-                    send_resp = self.client.get(send_url, follow=True)
+                    # 3. Clicking Kirim Sertifikat sends email via POST to Koha primary email, skips reg2
+                    self.assertEqual(self.client.get(send_url).status_code, 405)
+                    send_resp = self.client.post(send_url, follow=True)
                     self.assertEqual(send_resp.status_code, 200)
                     self.assertEqual(len(mail.outbox), 1)
                     self.assertEqual(mail.outbox[0].to, ['budi.koha@ums.ac.id'])
@@ -1278,9 +1285,9 @@ class SeminarClaimCodeTests(TestCase):
                     self.assertIn('Manual', reg_html)
                     self.assertIn('#id_email', reg_html)
 
-                    # 4. Sending certificate delivers to edited manual email instead of inactive Koha email
+                    # 4. Sending certificate delivers via POST to edited manual email instead of inactive Koha email
                     send_url = reverse('admin:send_seminar_certificates', args=[sem.pk])
-                    admin_client.get(send_url, follow=True)
+                    admin_client.post(send_url, follow=True)
                     self.assertEqual(len(mail.outbox), 1)
                     self.assertEqual(mail.outbox[0].to, ['dewi.aktif@gmail.com'])
 
@@ -1731,7 +1738,7 @@ class AdminBatchProgressJobTests(TestCase):
         with patch('leaderboard.admin.launch_job_thread', side_effect=self._run_inline), \
              patch('leaderboard.cert_utils.resolve_koha_borrower_contact', side_effect=lambda nim: ('Peserta', 'satu@ums.ac.id' if nim == 'L200230701' else '')), \
              patch('leaderboard.cert_utils.send_certificate_email', return_value=True):
-            resp = self.client.get(url, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+            resp = self.client.post(url, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.json()
@@ -2137,10 +2144,18 @@ class SeminarSecurityQuotaAndVerifyTests(TestCase):
         self.assertEqual(json_resp['claim_code'], self.seminar.claim_code)
 
         toggle_url = reverse('admin:toggle_seminar_claim_code', args=[self.seminar.pk]) + '?next=projector'
-        t_resp = self.client.get(toggle_url)
+        t_resp = self.client.post(toggle_url, {'next': 'projector'})
         self.assertRedirects(t_resp, proj_url)
         self.seminar.refresh_from_db()
         self.assertFalse(self.seminar.claim_code_active)
+
+        masked_resp = self.client.get(proj_url)
+        self.assertEqual(masked_resp.status_code, 200)
+        masked_html = masked_resp.content.decode('utf-8')
+        self.assertNotIn(self.seminar.claim_code, masked_html)
+        self.assertIn('id="projQrAside" data-active="false"', masked_html)
+        self.assertIn('id="projQrActiveWrap" class="proj-qr-active-wrap"', masked_html)
+        self.assertNotIn('id="projQrActiveWrap" style="display:flex', masked_html)
 
     def test_seminar_broadcast_reminder_get_and_async_post(self):
         SeminarRegistration.objects.create(
@@ -2187,6 +2202,255 @@ class SeminarSecurityQuotaAndVerifyTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ['pendaftar@ums.ac.id'])
         self.assertEqual(mail.outbox[0].attachments[0][0], f'seminar-{self.seminar.pk}.ics')
+
+
+class PointTransactionAdminGroupingTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser('admin_pt_grp', 'admin_pt_grp@test.local', 'pass1234')
+
+    def test_changelist_grouping_and_filters(self):
+        t1 = PointTransaction.objects.create(
+            cardnumber='L200231101', amount=25, transaction_type='seminar', description='Kehadiran Seminar: AI'
+        )
+        t2 = PointTransaction.objects.create(
+            cardnumber='L200231102', amount=-50, transaction_type='redeem', description='Redeem Poin: Tumbler'
+        )
+        t3 = PointTransaction.objects.create(
+            cardnumber='L200231103', amount=25, transaction_type='seminar', description='Kehadiran Seminar: AI'
+        )
+        PointTransaction.objects.filter(pk=t1.pk).update(created_at=timezone.make_aware(datetime(2026, 12, 1, 9, 0)))
+        PointTransaction.objects.filter(pk=t2.pk).update(created_at=timezone.make_aware(datetime(2026, 12, 1, 10, 0)))
+        PointTransaction.objects.filter(pk=t3.pk).update(created_at=timezone.make_aware(datetime(2026, 12, 1, 11, 0)))
+
+        url = reverse('admin:leaderboard_pointtransaction_changelist')
+        self.client.force_login(self.admin)
+
+        with patch('leaderboard.cert_utils.resolve_koha_borrowers_bulk', return_value={}):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            html = resp.content.decode('utf-8')
+            self.assertIn('ptGroupTabsBar', html)
+            self.assertIn('ptGroupPicker', html)
+            self.assertTrue(resp.context['pt_group_rows'])
+
+            ordered_pks = [obj.pk for obj in resp.context['cl'].result_list]
+            # Seminar: AI has the newest tx (11:00), so both AI rows sit together before Redeem (10:00)
+            self.assertEqual(ordered_pks, [t3.pk, t1.pk, t2.pk])
+
+            desc_resp = self.client.get(url, {'tx_desc': 'Kehadiran Seminar: AI'})
+            self.assertEqual(desc_resp.status_code, 200)
+            self.assertFalse(desc_resp.context['pt_group_rows'])
+            self.assertEqual([obj.pk for obj in desc_resp.context['cl'].result_list], [t3.pk, t1.pk])
+
+            type_resp = self.client.get(url, {'transaction_type__exact': 'redeem'})
+            self.assertEqual(type_resp.status_code, 200)
+            self.assertEqual([obj.pk for obj in type_resp.context['cl'].result_list], [t2.pk])
+
+            sort_resp = self.client.get(url, {'o': '1'})
+            self.assertEqual(sort_resp.status_code, 200)
+            self.assertFalse(sort_resp.context['pt_group_rows'])
+
+
+class SecurityAndIntegrityRegressionTests(TestCase):
+    def setUp(self):
+        self.staff_ro = User.objects.create_user('staff_ro', 'staff_ro@test.local', 'pw123456')
+        self.staff_ro.is_staff = True
+        self.staff_ro.save()
+        self.api_key = APIKey.objects.create(name='IntegrationTestKey')
+
+    def test_protected_media_blocks_path_traversal_variants(self):
+        now = timezone.now()
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                sem = Seminar.objects.create(
+                    title='Sem Traversal',
+                    speaker='Spk',
+                    date=now,
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                )
+                reg = SeminarRegistration.objects.create(seminar=sem, member_id='L200239991', status='attended')
+                reg.certificate_pdf.save('Sertifikat_L200239991_test.pdf', SimpleUploadedFile('c.pdf', b'%PDF-1.4\n', content_type='application/pdf'))
+
+                rel = reg.certificate_pdf.name
+                for attempt in (f'/media/{rel}', f'/media/./{rel}', f'/media/other/../{rel}'):
+                    resp = self.client.get(attempt)
+                    self.assertEqual(resp.status_code, 403, f"Expected 403 on {attempt}, got {resp.status_code}")
+
+    @override_settings(CAS_LOCAL_DEV=False)
+    def test_dev_login_returns_404_when_cas_local_dev_false(self):
+        resp = self.client.get(reverse('dev_login'))
+        self.assertEqual(resp.status_code, 404)
+
+    def test_integration_add_points_validation_and_redeem_lock(self):
+        Member.objects.create(member_id='L200239992', name='Santi')
+        headers = {'HTTP_X_API_KEY': str(self.api_key.key)}
+
+        bad_bool = self.client.post(
+            '/api/v1/member/L200239992/add_points/',
+            data=json.dumps({'amount': True}),
+            content_type='application/json',
+            **headers,
+        )
+        self.assertEqual(bad_bool.status_code, 400)
+
+        bad_float = self.client.post(
+            '/api/v1/member/L200239992/add_points/',
+            data=json.dumps({'amount': 0.5}),
+            content_type='application/json',
+            **headers,
+        )
+        self.assertEqual(bad_float.status_code, 400)
+
+        with patch('leaderboard.integration_views.get_member_total_points', return_value=10):
+            ok = self.client.post(
+                '/api/v1/member/l200239992/add_points/',
+                data=json.dumps({'amount': 10, 'description': 'Quiz'}),
+                content_type='application/json',
+                **headers,
+            )
+        self.assertEqual(ok.status_code, 200)
+        tx = PointTransaction.objects.get(cardnumber='L200239992')
+        self.assertEqual(tx.transaction_type, 'other')
+        self.assertEqual(tx.amount, 10)
+
+    def test_staff_without_permissions_forbidden_on_mutating_and_export_admin_endpoints(self):
+        self.client.force_login(self.staff_ro)
+        resp_reset = self.client.post(reverse('admin:leaderboard_config_reset_today'))
+        self.assertEqual(resp_reset.status_code, 403)
+
+        resp_csv = self.client.get(reverse('admin:leaderboard_pointtransaction_export_filtered_csv'))
+        self.assertEqual(resp_csv.status_code, 403)
+
+        reward = Reward.objects.create(name='Mug', description='x', points_cost=10, stock=1)
+        resp_toggle = self.client.post(reverse('admin:toggle_reward_active', args=[reward.pk]))
+        self.assertEqual(resp_toggle.status_code, 403)
+
+    def test_seminar_count_excludes_registration_and_counts_attendance_once(self):
+        from leaderboard.koha_utils import get_live_members
+
+        now = timezone.now()
+        sem1 = Seminar.objects.create(
+            title='Sem Hadir 1',
+            speaker='Spk',
+            date=now,
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=1),
+        )
+        sem2 = Seminar.objects.create(
+            title='Sem Daftar Saja',
+            speaker='Spk',
+            date=now,
+            registration_open=now - real_timedelta(days=1),
+            registration_close=now + real_timedelta(days=1),
+        )
+        SeminarRegistration.objects.create(
+            seminar=sem1, member_id='L200239993', status='attended', attended_at=now
+        )
+        SeminarRegistration.objects.create(
+            seminar=sem2, member_id='L200239993', status='registered'
+        )
+        PointTransaction.objects.create(
+            cardnumber='L200239993', amount=2, transaction_type='seminar', description='Pendaftaran Seminar: Sem Hadir 1'
+        )
+        PointTransaction.objects.create(
+            cardnumber='L200239993', amount=15, transaction_type='seminar', description='Kehadiran Seminar: Sem Hadir 1'
+        )
+        PointTransaction.objects.create(
+            cardnumber='L200239993', amount=0, transaction_type='seminar', description='Pendaftaran Seminar: Sem Daftar Saja'
+        )
+
+        koha_conn = MagicMock()
+        cur = MagicMock()
+        cur._rows = []
+
+        def _exec(sql, params=None):
+            if 'FROM borrowers' in sql:
+                cur._rows = [(1, 'L200239993', 'Dani', 'Pratama', 'S', 'FTI', None, 3, 1, 'TI', '', 'FTI')]
+            else:
+                cur._rows = []
+
+        cur.execute.side_effect = _exec
+        cur.fetchall.side_effect = lambda: list(cur._rows)
+        koha_conn.cursor.return_value.__enter__.return_value = cur
+
+        with patch('leaderboard.koha_utils.connections', {'koha': koha_conn}), \
+             patch('leaderboard.koha_utils._get_satellite_visits', return_value={}):
+            cache.clear()
+            members = get_live_members(timezone.localdate() - real_timedelta(days=7), timezone.localdate(), search_q='L200239993')
+
+        self.assertEqual(len(members), 1)
+        self.assertEqual(members[0]['s_cnt'], 1)
+
+
+class SeminarMediaCompressionAndCleanupTests(TestCase):
+    def _make_png(self, size, name='upload.png', mode='RGB'):
+        buf = BytesIO()
+        color = (47, 49, 133, 200) if mode == 'RGBA' else (47, 49, 133)
+        Image.new(mode, size, color=color).save(buf, format='PNG')
+        return SimpleUploadedFile(name, buf.getvalue(), content_type='image/png')
+
+    def test_seminar_and_reward_uploads_compress_to_webp_and_cleanup_orphans(self):
+        from django.core.files.storage import default_storage
+
+        now = timezone.now()
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                sem = Seminar.objects.create(
+                    title='Sem Media Compress',
+                    speaker='Spk',
+                    date=now,
+                    registration_open=now - real_timedelta(days=1),
+                    registration_close=now + real_timedelta(days=1),
+                    image=self._make_png((2400, 1600), 'poster_big.png'),
+                    cert_template=self._make_png((3508, 2480), 'tpl_huge.png', mode='RGBA'),
+                )
+                self.assertTrue(sem.image.name.endswith('.webp'))
+                self.assertTrue(sem.cert_template.name.endswith('.webp'))
+
+                with default_storage.open(sem.image.name, 'rb') as f_img:
+                    with Image.open(f_img) as im:
+                        self.assertEqual(im.width, 1280)
+                        self.assertEqual(im.format, 'WEBP')
+
+                with default_storage.open(sem.cert_template.name, 'rb') as f_tpl:
+                    with Image.open(f_tpl) as tpl_im:
+                        self.assertEqual(tpl_im.width, 2480)
+                        self.assertEqual(tpl_im.format, 'WEBP')
+
+                old_poster_name = sem.image.name
+                old_tpl_name = sem.cert_template.name
+                self.assertTrue(default_storage.exists(old_poster_name))
+
+                sem.image = self._make_png((1600, 900), 'poster_v2.png')
+                sem.save()
+                self.assertNotEqual(sem.image.name, old_poster_name)
+                self.assertFalse(default_storage.exists(old_poster_name))
+                new_poster_name = sem.image.name
+
+                sem.delete()
+                self.assertFalse(default_storage.exists(new_poster_name))
+                self.assertFalse(default_storage.exists(old_tpl_name))
+
+                reward = Reward.objects.create(
+                    name='Merch Test',
+                    description='x',
+                    points_cost=50,
+                    stock=2,
+                    image=self._make_png((1000, 1000), 'merch_big.png'),
+                )
+                self.assertTrue(reward.image.name.endswith('.webp'))
+                with default_storage.open(reward.image.name, 'rb') as f_rw:
+                    with Image.open(f_rw) as rw_im:
+                        self.assertLessEqual(max(rw_im.size), 500)
+                        self.assertEqual(rw_im.format, 'WEBP')
+                rw_path = reward.image.name
+                reward.delete()
+                self.assertFalse(default_storage.exists(rw_path))
+
+
+
+
 
 
 

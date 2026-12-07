@@ -1,9 +1,10 @@
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.views.main import ChangeList
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models, transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, Max, OuterRef, Q, Subquery, Sum
+from urllib.parse import urlencode
 from unfold.admin import ModelAdmin
 from unfold.decorators import display, action
 from unfold.widgets import DATETIME_CLASSES
@@ -14,7 +15,7 @@ from django.utils.safestring import mark_safe
 from django.template.loader import render_to_string
 from django.urls import path, reverse
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.utils import timezone
 from .admin_jobs import create_job, update_job, is_job_cancelled, launch_job_thread
 from .models import (
@@ -56,7 +57,6 @@ class LeaderboardConfigAdmin(ModelAdmin):
         'manual_reset_date': 'reset_mode === "manual"',
         'wallet_yearly_reset_month': 'wallet_reset_mode === "auto_yearly"',
         'wallet_manual_reset_date': 'wallet_reset_mode === "manual"',
-        'wallet_start_date': 'wallet_reset_mode !== "manual"',
     }
 
     fieldsets = (
@@ -146,40 +146,52 @@ class LeaderboardConfigAdmin(ModelAdmin):
         return custom_urls + urls
 
     def quick_reset_today_view(self, request):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
         config = LeaderboardConfig.get_config()
-        
-        today = date.today()
+        if not self.has_change_permission(request, config):
+            raise PermissionDenied
+
+        today = timezone.localdate()
         config.reset_mode = 'manual'
         config.manual_reset_date = today
         config.save()
-        
+
         cache.clear()
         self.message_user(
-            request, 
-            f"✅ Klasemen berhasil di-reset! Sistem XP kompetisi sekarang dimulai dari 0 per hari ini ({today.strftime('%d %B %Y')}).", 
+            request,
+            f"✅ Klasemen berhasil di-reset! Sistem XP kompetisi sekarang dimulai dari 0 per hari ini ({today.strftime('%d %B %Y')}).",
             level=messages.SUCCESS
         )
         return redirect('admin:leaderboard_leaderboardconfig_change', config.id)
 
     def quick_auto_semester_view(self, request):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
         config = LeaderboardConfig.get_config()
-        
+        if not self.has_change_permission(request, config):
+            raise PermissionDenied
+
         config.reset_mode = 'auto_semester'
         config.save()
-        
+
         cache.clear()
         active_date = LeaderboardConfig.get_active_reset_date()
         self.message_user(
-            request, 
-            f"✅ Sistem reset klasemen dikembalikan ke 'Otomatis Tiap Semester'. Tanggal aktif saat ini: {active_date.strftime('%d %B %Y')}.", 
+            request,
+            f"✅ Sistem reset klasemen dikembalikan ke 'Otomatis Tiap Semester'. Tanggal aktif saat ini: {active_date.strftime('%d %B %Y')}.",
             level=messages.SUCCESS
         )
         return redirect('admin:leaderboard_leaderboardconfig_change', config.id)
 
     def quick_reset_wallet_today_view(self, request):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
         config = LeaderboardConfig.get_config()
+        if not self.has_change_permission(request, config):
+            raise PermissionDenied
 
-        today = date.today()
+        today = timezone.localdate()
         config.wallet_reset_mode = 'manual'
         config.wallet_manual_reset_date = today
         config.save()
@@ -193,7 +205,11 @@ class LeaderboardConfigAdmin(ModelAdmin):
         return redirect('admin:leaderboard_leaderboardconfig_change', config.id)
 
     def quick_auto_yearly_wallet_view(self, request):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
         config = LeaderboardConfig.get_config()
+        if not self.has_change_permission(request, config):
+            raise PermissionDenied
 
         config.wallet_reset_mode = 'auto_yearly'
         config.save()
@@ -248,10 +264,15 @@ class RewardAdmin(ModelAdmin):
         return custom_urls + urls
 
     def toggle_active_view(self, request, object_id):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
         obj = self.get_object(request, object_id)
         if obj:
+            if not self.has_change_permission(request, obj):
+                raise PermissionDenied
             obj.is_active = not obj.is_active
-            obj.save()
+            obj.save(update_fields=['is_active'])
+            cache.clear()
             status = "Aktif" if obj.is_active else "Nonaktif"
             self.message_user(request, f"Status merchandise {obj.name} diubah menjadi {status}.")
         return redirect('admin:leaderboard_reward_changelist')
@@ -260,19 +281,21 @@ class RewardAdmin(ModelAdmin):
     def action_buttons(self, obj):
         url_edit = reverse('admin:leaderboard_reward_change', args=[obj.id])
         btn_edit = format_html('<a href="{}" style="background-color: #3b82f6; color: white; padding: 4px 12px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 12px;">Edit</a>', url_edit)
-        
+
         url_toggle = reverse('admin:toggle_reward_active', args=[obj.id])
         if obj.is_active:
             btn_toggle = format_html(
-                '<a href="{}" style="display: inline-flex; align-items: center; width: 44px; height: 24px; background-color: #10b981; border-radius: 9999px; text-decoration: none; transition: background-color 0.2s;" title="Matikan">'
+                '<button type="button" data-post-url="{}" aria-label="Nonaktifkan {}" title="Matikan" '
+                'style="display: inline-flex; align-items: center; width: 44px; height: 24px; padding: 0; border: none; cursor: pointer; background-color: #10b981; border-radius: 9999px; transition: background-color 0.2s;">'
                 '<span style="display: inline-block; width: 18px; height: 18px; background-color: white; border-radius: 50%; transform: translateX(22px); transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.3);"></span>'
-                '</a>', url_toggle)
+                '</button>', url_toggle, obj.name)
         else:
             btn_toggle = format_html(
-                '<a href="{}" style="display: inline-flex; align-items: center; width: 44px; height: 24px; background-color: #d1d5db; border-radius: 9999px; text-decoration: none; transition: background-color 0.2s;" title="Sediakan">'
+                '<button type="button" data-post-url="{}" aria-label="Aktifkan {}" title="Sediakan" '
+                'style="display: inline-flex; align-items: center; width: 44px; height: 24px; padding: 0; border: none; cursor: pointer; background-color: #d1d5db; border-radius: 9999px; transition: background-color 0.2s;">'
                 '<span style="display: inline-block; width: 18px; height: 18px; background-color: white; border-radius: 50%; transform: translateX(4px); transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.3);"></span>'
-                '</a>', url_toggle)
-            
+                '</button>', url_toggle, obj.name)
+
         return format_html('<div style="display: flex; gap: 12px; align-items: center;">{} {}</div>', btn_edit, btn_toggle)
 
     @display(description='Status', label=True)
@@ -281,40 +304,275 @@ class RewardAdmin(ModelAdmin):
             return "Tidak Tersedia"
         return "Tersedia" if obj.stock > 0 else "Habis"
 
-from unfold.decorators import display, action
+
+def _attach_member_contacts(rows, attr_name):
+    """Batch-resolves Koha/local names and primary emails onto changelist rows."""
+    ids = [str(getattr(r, attr_name, '') or '').strip().upper() for r in rows]
+    ids = [i for i in ids if i]
+    if not ids:
+        return
+    local_map = {
+        m.member_id.strip().upper(): m.name
+        for m in Member.objects.filter(member_id__in=ids)
+    }
+    from leaderboard.cert_utils import resolve_koha_borrowers_bulk
+    koha_map = resolve_koha_borrowers_bulk(ids)
+    for row in rows:
+        key = str(getattr(row, attr_name, '') or '').strip().upper()
+        koha_name, koha_email = koha_map.get(key, (None, None))
+        row._resolved_name = koha_name or local_map.get(key) or None
+        row._resolved_email = koha_email or None
+        row._contacts_prefetched = True
+
+
+def _format_resolved_member_name(obj, raw_member_id, fallback='-'):
+    if getattr(obj, '_contacts_prefetched', False):
+        return getattr(obj, '_resolved_name', None) or fallback
+    cached = getattr(obj, '_resolved_name', None)
+    if cached:
+        return cached
+    member_id = str(raw_member_id or '').strip()
+    if not member_id:
+        return fallback
+    from leaderboard.cert_utils import resolve_koha_borrower_contact
+    koha_name, _ = resolve_koha_borrower_contact(member_id)
+    if koha_name:
+        return koha_name
+    member = Member.objects.filter(member_id__iexact=member_id).first()
+    return member.name if member else fallback
+
+
+class PointTransactionGroupFilter(admin.SimpleListFilter):
+    title = 'Kelompok / Sumber'
+    parameter_name = 'tx_desc'
+
+    def lookups(self, request, model_admin):
+        rows = (
+            PointTransaction.objects.values('description')
+            .annotate(tx_count=Count('id'), latest_at=Max('created_at'))
+            .order_by('-latest_at')[:200]
+        )
+        return [
+            (r['description'], f"{r['description'][:48]} ({r['tx_count']})")
+            for r in rows if r['description']
+        ]
+
+    def queryset(self, request, queryset):
+        val = self.value()
+        if val:
+            return queryset.filter(description=val)
+        return queryset
+
+
+class PointTransactionChangeList(ChangeList):
+    """Groups point transactions by source and batch-resolves member names."""
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if not request.GET.get('tx_desc') and not request.GET.get('o'):
+            inner = PointTransaction.objects.filter(description=OuterRef('description'))
+            active_type = (request.GET.get('transaction_type__exact') or '').strip()
+            if active_type:
+                inner = inner.filter(transaction_type=active_type)
+            latest_sq = inner.order_by('-created_at').values('created_at')[:1]
+            qs = qs.annotate(_group_latest=Subquery(latest_sq)).order_by(
+                '-_group_latest', 'description', '-created_at'
+            )
+        return qs
+
+    def get_results(self, request):
+        super().get_results(request)
+        _attach_member_contacts(self.result_list, 'cardnumber')
+
 
 @admin.register(PointTransaction)
 class PointTransactionAdmin(ModelAdmin):
-    list_display = ['cardnumber', 'amount', 'transaction_type', 'description', 'created_at']
-    list_filter = ['transaction_type', 'created_at']
+    list_display = [
+        'cardnumber',
+        'get_member_name',
+        'amount_badge',
+        'transaction_type_display',
+        'description_display',
+        'created_at',
+    ]
+    list_filter = ['transaction_type', PointTransactionGroupFilter, 'created_at']
+    ordering = ('-created_at',)
+    list_before_template = "admin/leaderboard/pointtransaction_group_tabs.html"
     search_fields = ['cardnumber', 'description']
     actions_list = ['export_filtered_csv']
 
-    @action(description="Export Data CSV")
+    def get_changelist(self, request, **kwargs):
+        return PointTransactionChangeList
+
+    def changelist_view(self, request, extra_context=None):
+        extra = dict(extra_context or {})
+        active_type = (request.GET.get('transaction_type__exact') or '').strip()
+        active_desc = (request.GET.get('tx_desc') or '').strip()
+
+        type_labels = dict(PointTransaction.TYPE_CHOICES)
+        type_rows = (
+            PointTransaction.objects
+            .values('transaction_type')
+            .annotate(total=Count('id'))
+            .order_by('-total')
+        )
+
+        base_params = request.GET.copy()
+        base_params.pop('p', None)
+
+        all_params = base_params.copy()
+        all_params.pop('transaction_type__exact', None)
+        all_params.pop('tx_desc', None)
+        all_q = all_params.urlencode()
+        all_url = f"?{all_q}" if all_q else "?"
+
+        clear_desc_params = base_params.copy()
+        clear_desc_params.pop('tx_desc', None)
+        clear_desc_q = clear_desc_params.urlencode()
+        clear_desc_url = f"?{clear_desc_q}" if clear_desc_q else "?"
+
+        type_tabs = []
+        total_tx = 0
+        for row in type_rows:
+            tx_type = row['transaction_type'] or ''
+            cnt = row['total'] or 0
+            total_tx += cnt
+            if not tx_type:
+                continue
+            t_params = base_params.copy()
+            t_params.pop('tx_desc', None)
+            t_params['transaction_type__exact'] = tx_type
+            type_tabs.append({
+                'value': tx_type,
+                'label': type_labels.get(tx_type, tx_type.title()),
+                'count': cnt,
+                'url': f"?{t_params.urlencode()}",
+                'is_active': active_type == tx_type,
+            })
+
+        group_qs = PointTransaction.objects.all()
+        if active_type:
+            group_qs = group_qs.filter(transaction_type=active_type)
+
+        group_rows = (
+            group_qs
+            .values('description', 'transaction_type')
+            .annotate(
+                tx_count=Count('id'),
+                net_points=Sum('amount'),
+                latest_at=Max('created_at'),
+            )
+            .order_by('-latest_at')
+        )
+
+        group_options = []
+        for g in group_rows:
+            desc = g['description'] or ''
+            if not desc:
+                continue
+            g_params = base_params.copy()
+            g_params['tx_desc'] = desc
+            net_p = g['net_points'] or 0
+            latest_at = g['latest_at']
+            group_options.append({
+                'description': desc,
+                'type_label': type_labels.get(g['transaction_type'], str(g['transaction_type'] or '').title()),
+                'tx_count': g['tx_count'] or 0,
+                'net_label': f"+{net_p} XP" if net_p > 0 else f"{net_p} XP",
+                'is_positive': net_p >= 0,
+                'date_label': timezone.localtime(latest_at).strftime('%d %b %Y') if latest_at else '',
+                'url': f"?{g_params.urlencode()}",
+                'is_active': active_desc == desc,
+            })
+
+        extra.update({
+            'pt_type_tabs': type_tabs,
+            'pt_group_options': group_options,
+            'pt_all_url': all_url,
+            'pt_clear_desc_url': clear_desc_url,
+            'pt_total_count': total_tx,
+            'pt_active_type': active_type,
+            'pt_active_desc': active_desc,
+            'pt_group_rows': not active_desc and not request.GET.get('o'),
+        })
+        return super().changelist_view(request, extra_context=extra)
+
+    @display(description='Nama Anggota')
+    def get_member_name(self, obj):
+        return _format_resolved_member_name(obj, obj.cardnumber, fallback='-')
+
+    @display(description='Jumlah Poin', ordering='amount')
+    def amount_badge(self, obj):
+        val = obj.amount or 0
+        if val >= 0:
+            return format_html(
+                '<span class="font-mono font-bold text-emerald-700 dark:text-emerald-400">+{} XP</span>',
+                val,
+            )
+        return format_html(
+            '<span class="font-mono font-bold text-rose-700 dark:text-rose-400">{} XP</span>',
+            val,
+        )
+
+    @display(description='Tipe', ordering='transaction_type')
+    def transaction_type_display(self, obj):
+        type_labels = dict(PointTransaction.TYPE_CHOICES)
+        return type_labels.get(obj.transaction_type, str(obj.transaction_type or '').title())
+
+    @display(description='Deskripsi / Sumber', ordering='description')
+    def description_display(self, obj):
+        type_labels = dict(PointTransaction.TYPE_CHOICES)
+        type_label = type_labels.get(obj.transaction_type, str(obj.transaction_type or '').title())
+        date_str = timezone.localtime(obj.created_at).strftime('%d %b %Y') if obj.created_at else ''
+        desc = (obj.description or '').strip()
+        filter_url = ('?' + urlencode({'tx_desc': obj.description})) if desc else ''
+        return format_html(
+            '<span class="pt-group-cell" data-group-title="{}" data-group-type="{}" data-group-date="{}" data-amount="{}" data-filter-url="{}">{}</span>',
+            desc or 'Transaksi Lainnya',
+            type_label,
+            date_str,
+            obj.amount or 0,
+            filter_url,
+            obj.description or '-',
+        )
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        cache.clear()
+
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        cache.clear()
+
+    def delete_queryset(self, request, queryset):
+        super().delete_queryset(request, queryset)
+        cache.clear()
+
+    @action(description="Export Data CSV", permissions=["view"])
     def export_filtered_csv(self, request):
+        if not self.has_view_permission(request):
+            raise PermissionDenied
         import csv
-        from django.http import HttpResponse
-        
-        # Ambil data yang sudah difilter di halaman admin saat ini
+
         cl = self.get_changelist_instance(request)
         queryset = cl.get_queryset(request)
-        
+
         response = HttpResponse(content_type='text/csv')
         response['Content-Disposition'] = 'attachment; filename="riwayat_transaksi.csv"'
         response.write(b'\xef\xbb\xbf')
-        
+
         writer = csv.writer(response, delimiter=';')
         writer.writerow(['Cardnumber/NIM', 'Jumlah Poin', 'Tipe Transaksi', 'Deskripsi', 'Tanggal'])
-        
+
         for obj in queryset:
             tipe = getattr(obj, 'get_transaction_type_display', lambda: obj.transaction_type)()
-            tanggal = obj.created_at.strftime('%Y-%m-%d %H:%M:%S') if obj.created_at else ''
+            dt_local = timezone.localtime(obj.created_at) if obj.created_at and timezone.is_aware(obj.created_at) else obj.created_at
+            tanggal = dt_local.strftime('%Y-%m-%d %H:%M:%S') if dt_local else ''
             writer.writerow([obj.cardnumber, obj.amount, tipe, obj.description, tanggal])
-            
+
         return response
 
 from .models import SeminarUpload
-from django.db import models
 from django.forms import Textarea
 @admin.register(SeminarUpload)
 class SeminarUploadAdmin(ModelAdmin):
@@ -324,8 +582,8 @@ class SeminarUploadAdmin(ModelAdmin):
     readonly_fields = ['processed']
     fieldsets = (
         ('Target Event & Mode Input', {
-            'fields': ('seminar', 'target_status', 'points'),
-            'description': 'Pilih seminar tujuan dan Mode Input: "Daftarkan Peserta Baru" untuk mencatat pendaftar di perpus (status Terdaftar + poin daftar), atau "Presensi & Peserta Susulan" untuk langsung menandai Hadir + poin kehadiran & e-sertifikat.'
+            'fields': ('seminar', 'title', 'target_status', 'points'),
+            'description': 'Pilih seminar tujuan (atau isi Judul Manual bila kegiatan di luar daftar) dan Mode Input: "Daftarkan Peserta Baru" atau "Presensi & Peserta Susulan".'
         }),
         ('Input Daftar NIM / CSV', {
             'fields': ('manual_input', 'csv_file', 'send_certificates_after', 'processed'),
@@ -368,10 +626,23 @@ class SeminarUploadAdmin(ModelAdmin):
 
     @display(description='Poin XP')
     def get_points_display(self, obj):
-        if obj.points:
+        if obj.points is not None:
             return f"{obj.points} XP"
-        policy = PointPolicy.objects.filter(action_type='seminar', is_active=True).first()
-        val = policy.points if policy else (obj.seminar.points_attend if obj.seminar else 15)
+        if obj.target_status == 'registered':
+            if obj.seminar and obj.seminar.points_register is not None:
+                val = obj.seminar.points_register
+            else:
+                policy = PointPolicy.objects.filter(action_type='seminar_register', is_active=True).first()
+                val = policy.points if policy else 2
+        else:
+            if obj.seminar and obj.seminar.points_attend is not None:
+                val = obj.seminar.points_attend
+            else:
+                policy = (
+                    PointPolicy.objects.filter(action_type='seminar_attend', is_active=True).first()
+                    or PointPolicy.objects.filter(action_type='seminar', is_active=True).first()
+                )
+                val = policy.points if policy else 15
         return f"{val} XP (Auto Kebijakan)"
 
     def input_method(self, obj):
@@ -445,6 +716,7 @@ class SeminarUploadAdmin(ModelAdmin):
                 status=status,
                 current_item='',
                 message=summary,
+                succeeded=res.get('succeeded', 0),
                 skipped=len(skipped_all) if skipped_all else res.get('skipped', 0),
                 skipped_items=skipped_all,
                 failed=len(failed_all),
@@ -489,62 +761,55 @@ class SystemLogAdmin(ModelAdmin):
 
 @admin.register(Member)
 class MemberAdmin(ModelAdmin):
-    list_display = ('member_id', 'name', 'role', 'faculty_code', 'is_active', 'streak_days')
+    list_display = ('member_id', 'name', 'role', 'department', 'is_active', 'has_user_link')
     list_filter = ('role', 'is_active')
     search_fields = ('member_id', 'name', 'department')
-    actions_list = ["sync_koha_action"]
-    
-    def faculty_code(self, obj):
-        return obj.faculty.code if obj.faculty else '-'
-    faculty_code.short_description = 'Faculty'
+    actions_list = ["refresh_koha_cache_action"]
+
+    @display(description='Akun SSO', boolean=True)
+    def has_user_link(self, obj):
+        return bool(obj.user_id)
 
     @action(
-        description="Sync Data dari Koha",
-        url_path="sync-koha",
-        icon="sync",
+        description="Segarkan Cache Koha",
+        url_path="refresh-koha-cache",
+        icon="refresh",
+        permissions=["change"],
     )
-    def sync_koha_action(self, request):
-        lock_acquired = cache.add('koha_sync_in_progress', True, timeout=120)
-        if not lock_acquired:
-            self.message_user(
-                request,
-                "Proses sinkronisasi Koha sedang berjalan oleh sesi lain. Harap tunggu sebentar.",
-                level=messages.WARNING
-            )
-            return redirect('admin:leaderboard_member_changelist')
-
-        try:
-            out = io.StringIO()
-            call_command('sync_from_koha', days=30, stdout=out)
-            summary_parts = [l.strip() for l in out.getvalue().splitlines() if any(k in l for k in ['Members:', 'Books:', 'Visits (gate scan):', 'Visits (Koha stats):', 'Borrow records:'])]
-            summary_msg = " | ".join(summary_parts) if summary_parts else "Data anggota dan sirkulasi berhasil diperbarui."
-            self.message_user(
-                request,
-                f"Sinkronisasi Koha berhasil: {summary_msg}",
-                level=messages.SUCCESS
-            )
-        except Exception as e:
-            self.message_user(
-                request,
-                f"Gagal sinkronisasi dari Koha: {e}",
-                level=messages.ERROR
-            )
-        finally:
-            cache.delete('koha_sync_in_progress')
-
+    def refresh_koha_cache_action(self, request):
+        if not self.has_change_permission(request):
+            raise PermissionDenied
+        cache.clear()
+        self.message_user(
+            request,
+            "Cache klasemen & data Live Koha berhasil dibersihkan. Halaman publik akan memuat ulang data terbaru.",
+            level=messages.SUCCESS,
+        )
         return redirect('admin:leaderboard_member_changelist')
 
 
 @admin.register(RedemptionClaim)
 class RedemptionClaimAdmin(ModelAdmin):
-    list_display = ['code', 'member', 'reward', 'status_badge', 'created_at', 'action_button']
+    list_display = ['code', 'member', 'reward', 'points_spent', 'status_badge', 'created_at', 'action_button']
     list_filter = ['status']
     search_fields = ['code', 'member__member_id', 'member__name', 'reward__name']
     actions = ['mark_as_claimed']
+    readonly_fields = ('code', 'member', 'reward', 'points_spent', 'created_at', 'claimed_at')
     fieldsets = (
-        ('Informasi Penukaran', {'fields': ('code', 'member', 'reward')}),
+        ('Informasi Penukaran', {'fields': ('code', 'member', 'reward', 'points_spent')}),
         ('Status', {'fields': ('status', 'claimed_at')}),
+        ('Catatan Audit', {'fields': ('created_at',)}),
     )
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = list(super().get_readonly_fields(request, obj))
+        if obj is not None and 'status' not in fields:
+            fields.append('status')
+        return fields
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        cache.clear()
 
     def get_urls(self):
         urls = super().get_urls()
@@ -561,6 +826,10 @@ class RedemptionClaimAdmin(ModelAdmin):
             return None
 
     def process_claim_view(self, request, object_id):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
+        if not self.has_change_permission(request):
+            raise PermissionDenied
         pk = self._parse_claim_pk(object_id)
         if pk is not None:
             processed_code = None
@@ -582,6 +851,10 @@ class RedemptionClaimAdmin(ModelAdmin):
         return redirect('admin:leaderboard_redemptionclaim_changelist')
 
     def reject_claim_view(self, request, object_id):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
+        if not self.has_change_permission(request):
+            raise PermissionDenied
         pk = self._parse_claim_pk(object_id)
         if pk is not None:
             rejected_code = None
@@ -599,8 +872,8 @@ class RedemptionClaimAdmin(ModelAdmin):
                     # Kembalikan stok barang secara atomik
                     Reward.objects.filter(pk=obj.reward_id).update(stock=F('stock') + 1)
 
-                    # Kembalikan saldo poin belanja sesuai nominal saat klaim dibuat
-                    refund_amount = obj.points_spent or obj.reward.points_cost
+                    # Kembalikan saldo poin belanja sesuai nominal saat klaim dibuat (0 untuk hadiah gratis)
+                    refund_amount = obj.points_spent if obj.points_spent is not None else obj.reward.points_cost
                     if refund_amount > 0:
                         PointTransaction.objects.create(
                             cardnumber=obj.member.member_id.strip().upper(),
@@ -622,36 +895,37 @@ class RedemptionClaimAdmin(ModelAdmin):
     @display(description='Aksi')
     def action_button(self, obj):
         url_edit = reverse('admin:leaderboard_redemptionclaim_change', args=[obj.id])
-        created_str = obj.created_at.strftime('%d %b %Y, %H:%M') if obj.created_at else '-'
-        
+        local_dt = timezone.localtime(obj.created_at) if obj.created_at and timezone.is_aware(obj.created_at) else obj.created_at
+        created_str = local_dt.strftime('%d %b %Y, %H:%M') if local_dt else '-'
+
         btn_detail = format_html(
             '<button type="button" class="show-detail-modal-btn" '
             'data-code="{}" data-member="{}" data-reward="{}" data-date="{}" data-edit-url="{}" '
             'style="background-color: #3b82f6; color: white; padding: 4px 12px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 12px; border: none; cursor: pointer; white-space: nowrap;">Detail</button>',
             obj.code, obj.member.name if obj.member else '-', obj.reward.name if obj.reward else '-', created_str, url_edit
         )
-        
+
         if obj.status == 'pending':
             url_process = reverse('admin:process_redemption_claim', args=[obj.id])
             btn_process = format_html(
-                '<a href="{}" data-confirm-title="Tandai Klaim Selesai?" '
+                '<button type="button" data-confirm-href="{}" data-confirm-method="POST" data-confirm-title="Tandai Klaim Selesai?" '
                 'data-confirm-message="Pastikan pemustaka sudah menerima merchandise fisik sebelum menyelesaikan klaim ini." '
                 'data-confirm-variant="primary" data-confirm-cta="Ya, Tandai Selesai" '
-                'style="background-color: #2F3185; color: white; padding: 5px 12px; border-radius: 7px; text-decoration: none; font-weight: 600; font-size: 12px; white-space: nowrap;">Tandai Selesai</a>',
+                'style="background-color: #2F3185; color: white; padding: 5px 12px; border-radius: 7px; border: none; cursor: pointer; font-weight: 600; font-size: 12px; white-space: nowrap;">Tandai Selesai</button>',
                 url_process,
             )
-            
+
             url_reject = reverse('admin:reject_redemption_claim', args=[obj.id])
             btn_reject = format_html(
-                '<a href="{}" data-confirm-title="Tolak Klaim Merchandise?" '
+                '<button type="button" data-confirm-href="{}" data-confirm-method="POST" data-confirm-title="Tolak Klaim Merchandise?" '
                 'data-confirm-message="Stok barang dan poin mahasiswa akan dikembalikan otomatis ke sistem." '
                 'data-confirm-variant="danger" data-confirm-cta="Ya, Tolak Klaim" '
-                'style="background-color: #DC2626; color: white; padding: 5px 12px; border-radius: 7px; text-decoration: none; font-weight: 600; font-size: 12px; white-space: nowrap;">Tolak</a>',
+                'style="background-color: #DC2626; color: white; padding: 5px 12px; border-radius: 7px; border: none; cursor: pointer; font-weight: 600; font-size: 12px; white-space: nowrap;">Tolak</button>',
                 url_reject,
             )
-            
+
             return format_html('<div style="display: flex; gap: 8px; align-items: center;">{} {} {}</div>', btn_detail, btn_process, btn_reject)
-            
+
         elif obj.status == 'claimed':
             btn_process = format_html(
                 '<span style="display: inline-flex; align-items: center; gap: 4px; color: #059669; font-weight: 700; font-size: 12px; white-space: nowrap;">'
@@ -664,7 +938,7 @@ class RedemptionClaimAdmin(ModelAdmin):
                 '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>'
                 'Ditolak</span>'
             )
-            
+
         return format_html('<div style="display: flex; gap: 8px; align-items: center;">{} {}</div>', btn_detail, btn_process)
 
     @display(description='Status', label=True)
@@ -675,7 +949,7 @@ class RedemptionClaimAdmin(ModelAdmin):
             return "Rejected"
         return "Pending"
 
-    @admin.action(description="Mark selected claims as Claimed / Sudah Diambil")
+    @admin.action(description="Mark selected claims as Claimed / Sudah Diambil", permissions=["change"])
     def mark_as_claimed(self, request, queryset):
         updated = queryset.filter(status='pending').update(status='claimed', claimed_at=timezone.now())
         cache.clear()
@@ -818,10 +1092,23 @@ class SeminarAdmin(ModelAdmin):
             obj.claim_code = ''
         super().save_model(request, obj, form, change)
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return qs.annotate(
+            _reg_total=Count('registrations'),
+            _att_total=Count('registrations', filter=Q(registrations__status='attended')),
+            _unsent_cert_total=Count(
+                'registrations',
+                filter=Q(registrations__status='attended', registrations__certificate_sent_at__isnull=True),
+            ),
+        )
+
     def preview_certificate_view(self, request, object_id):
         from leaderboard.cert_utils import build_certificate_verify_url, render_certificate_pdf_bytes
 
         seminar = get_object_or_404(Seminar, pk=object_id)
+        if not self.has_view_or_change_permission(request, seminar):
+            raise PermissionDenied
         if not seminar.cert_template:
             return HttpResponse('Template e-sertifikat belum diunggah.', status=404)
 
@@ -859,7 +1146,7 @@ class SeminarAdmin(ModelAdmin):
             cert_nim_pos_x=_q_int('nim_x', seminar.cert_nim_pos_x, 0, 100),
             cert_nim_pos_y=_q_int('nim_y', seminar.cert_nim_pos_y, 0),
             cert_show_number=_q_bool('show_number', seminar.cert_show_number),
-            cert_number_template=request.GET.get('number_tpl') or seminar.cert_number_template,
+            cert_number_template=request.GET['number_tpl'] if 'number_tpl' in request.GET else seminar.cert_number_template,
             cert_number_pos_x=_q_int('number_x', seminar.cert_number_pos_x, 0, 100),
             cert_number_pos_y=_q_int('number_y', seminar.cert_number_pos_y, 0),
             cert_show_qr=_q_bool('show_qr', seminar.cert_show_qr),
@@ -867,17 +1154,21 @@ class SeminarAdmin(ModelAdmin):
             cert_qr_pos_y=_q_int('qr_y', seminar.cert_qr_pos_y, 0),
         )
 
-        tpl = preview_sem.cert_number_template or 'UMS/LIB-SEM/2026/{num:03d}'
-        try:
-            sample_number = tpl.format(
-                num=1,
-                year=seminar.date.strftime('%Y'),
-                month=seminar.date.strftime('%m'),
-                day=seminar.date.strftime('%d'),
-                nim='L200210001',
-            )
-        except Exception:
-            sample_number = tpl
+        tpl = (preview_sem.cert_number_template or '').strip()
+        local_sem_dt = timezone.localtime(seminar.date) if seminar.date and timezone.is_aware(seminar.date) else seminar.date
+        if tpl:
+            try:
+                sample_number = tpl.format(
+                    num=1,
+                    year=local_sem_dt.strftime('%Y') if local_sem_dt else '',
+                    month=local_sem_dt.strftime('%m') if local_sem_dt else '',
+                    day=local_sem_dt.strftime('%d') if local_sem_dt else '',
+                    nim='L200210001',
+                )
+            except Exception:
+                sample_number = tpl
+        else:
+            sample_number = ''
 
         origin = f"{request.scheme}://{request.get_host()}"
         pdf_bytes = render_certificate_pdf_bytes(
@@ -885,7 +1176,7 @@ class SeminarAdmin(ModelAdmin):
             member_name='MUHAMMAD FULAN AL-FARISI',
             member_id='L200210001',
             cert_number=sample_number,
-            verify_url=build_certificate_verify_url(sample_number, base_url=origin),
+            verify_url=build_certificate_verify_url(sample_number or 'L200210001', base_url=origin),
         )
         if not pdf_bytes:
             return HttpResponse('Gagal membuat preview PDF sertifikat.', status=500)
@@ -894,13 +1185,17 @@ class SeminarAdmin(ModelAdmin):
         return resp
 
     def toggle_claim_code_view(self, request, object_id):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
         obj = self.get_object(request, object_id)
-        if obj and self.has_change_permission(request, obj):
+        if obj and not self.has_change_permission(request, obj):
+            raise PermissionDenied
+        if obj:
             obj.claim_code_active = not obj.claim_code_active
             obj.save(update_fields=['claim_code_active'])
             status = "Aktif" if obj.claim_code_active else "Nonaktif"
             self.message_user(request, f'Status kode klaim "{obj.title}" diubah menjadi {status}.', level=messages.SUCCESS)
-        if obj and request.GET.get('next') == 'projector':
+        if obj and (request.POST.get('next') == 'projector' or request.GET.get('next') == 'projector'):
             return redirect('admin:seminar_projector', obj.pk)
         return redirect('admin:leaderboard_seminar_changelist')
 
@@ -917,6 +1212,8 @@ class SeminarAdmin(ModelAdmin):
                 'attended_count': attended_count,
                 'claim_code': seminar.claim_code,
                 'claim_code_active': seminar.claim_code_active,
+                'points_attend': seminar.points_attend,
+                'max_participants': seminar.max_participants,
             })
 
         from leaderboard.views import _generate_qr_svg
@@ -1056,6 +1353,8 @@ class SeminarAdmin(ModelAdmin):
         from leaderboard.exports import export_seminar_registrations_excel
 
         seminar = get_object_or_404(Seminar, pk=object_id)
+        if not self.has_view_or_change_permission(request, seminar):
+            raise PermissionDenied
         qs = seminar.registrations.order_by('-attended_at', '-registered_at')
         date_str = timezone.localtime(seminar.date).strftime('%d %b %Y %H:%M') if seminar.date else '-'
         return export_seminar_registrations_excel(
@@ -1065,11 +1364,13 @@ class SeminarAdmin(ModelAdmin):
         )
 
     def send_certificates_view(self, request, object_id):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
         obj = self.get_object(request, object_id)
         if not obj or not self.has_change_permission(request, obj):
             if _is_ajax_request(request):
                 return JsonResponse({'success': False, 'error': 'Akses ditolak atau seminar tidak ditemukan.'}, status=403)
-            return redirect('admin:leaderboard_seminar_changelist')
+            raise PermissionDenied
 
         from leaderboard.cert_utils import send_seminar_certificates_batch
 
@@ -1186,18 +1487,6 @@ class SeminarAdmin(ModelAdmin):
             )
         return redirect('admin:leaderboard_seminar_changelist')
 
-    def export_registrations_view(self, request, object_id):
-        from leaderboard.exports import export_seminar_registrations_excel
-
-        seminar = get_object_or_404(Seminar, pk=object_id)
-        qs = seminar.registrations.order_by('-attended_at', '-registered_at')
-        date_str = timezone.localtime(seminar.date).strftime('%d %b %Y %H:%M') if seminar.date else '-'
-        return export_seminar_registrations_excel(
-            qs,
-            filename_label=seminar.title,
-            sheet_subtitle=f"Acara: {date_str} | Total {qs.count()} peserta",
-        )
-
     def response_add(self, request, obj, post_url_continue=None):
         self.message_user(
             request,
@@ -1242,12 +1531,6 @@ class SeminarAdmin(ModelAdmin):
             proj_url,
         )
 
-    @display(description='Poster')
-    def image_thumbnail(self, obj):
-        if obj.image:
-            return format_html('<img src="{}" style="width: 50px; height: 30px; object-fit: cover; border-radius: 4px; border: 1px solid #ddd;" />', obj.image.url)
-        return "-"
-
     @display(description='Preview Poster Saat Ini')
     def image_preview(self, obj):
         if obj and obj.image:
@@ -1275,33 +1558,33 @@ class SeminarAdmin(ModelAdmin):
         })
         return mark_safe(html)
 
-    @display(description='E-Sertifikat', boolean=True)
-    def cert_status(self, obj):
-        return bool(obj.cert_template)
-
     @display(description='Status Kode')
     def code_status(self, obj):
         url_toggle = reverse('admin:toggle_seminar_claim_code', args=[obj.id])
         if obj.claim_code_active:
             return format_html(
-                '<a href="{}" aria-label="Nonaktifkan kode klaim {}" title="Aktif — klik untuk nonaktifkan" '
-                'style="display:inline-flex; align-items:center; width:44px; height:24px; background-color:#10b981; border-radius:9999px; text-decoration:none; transition:background-color 0.2s;">'
+                '<button type="button" data-post-url="{}" aria-label="Nonaktifkan kode klaim {}" title="Aktif - klik untuk nonaktifkan" '
+                'style="display:inline-flex; align-items:center; width:44px; height:24px; padding:0; border:none; cursor:pointer; background-color:#10b981; border-radius:9999px; transition:background-color 0.2s;">'
                 '<span style="display:inline-block; width:18px; height:18px; background-color:#ffffff; border-radius:50%; transform:translateX(22px); transition:transform 0.2s; box-shadow:0 1px 3px rgba(0,0,0,0.3);"></span>'
-                '</a>',
+                '</button>',
                 url_toggle, obj.title
             )
         return format_html(
-            '<a href="{}" aria-label="Aktifkan kode klaim {}" title="Nonaktif — klik untuk aktifkan" '
-            'style="display:inline-flex; align-items:center; width:44px; height:24px; background-color:#d1d5db; border-radius:9999px; text-decoration:none; transition:background-color 0.2s;">'
+            '<button type="button" data-post-url="{}" aria-label="Aktifkan kode klaim {}" title="Nonaktif - klik untuk aktifkan" '
+            'style="display:inline-flex; align-items:center; width:44px; height:24px; padding:0; border:none; cursor:pointer; background-color:#d1d5db; border-radius:9999px; transition:background-color 0.2s;">'
             '<span style="display:inline-block; width:18px; height:18px; background-color:#ffffff; border-radius:50%; transform:translateX(4px); transition:transform 0.2s; box-shadow:0 1px 3px rgba(0,0,0,0.3);"></span>'
-            '</a>',
+            '</button>',
             url_toggle, obj.title
         )
 
     @display(description='Peserta & Kehadiran')
     def peserta_stats(self, obj):
-        total = obj.registrations.count()
-        hadir = obj.registrations.filter(status='attended').count()
+        total = getattr(obj, '_reg_total', None)
+        if total is None:
+            total = obj.registrations.count()
+        hadir = getattr(obj, '_att_total', None)
+        if hadir is None:
+            hadir = obj.registrations.filter(status='attended').count()
         quota_label = f' / {obj.max_participants}' if obj.max_participants else ''
         if total == 0 and hadir == 0:
             if obj.max_participants:
@@ -1323,9 +1606,12 @@ class SeminarAdmin(ModelAdmin):
         url_send_cert = reverse('admin:send_seminar_certificates', args=[obj.id])
         url_export = reverse('admin:export_seminar_registrations', args=[obj.id])
 
-        attended_qs = obj.registrations.filter(status='attended')
-        attended_count = attended_qs.count()
-        unsent_count = attended_qs.filter(certificate_sent_at__isnull=True).count()
+        attended_count = getattr(obj, '_att_total', None)
+        unsent_count = getattr(obj, '_unsent_cert_total', None)
+        if attended_count is None or unsent_count is None:
+            attended_qs = obj.registrations.filter(status='attended')
+            attended_count = attended_qs.count()
+            unsent_count = attended_qs.filter(certificate_sent_at__isnull=True).count()
 
         if not obj.cert_template:
             cert_action_html = format_html(
@@ -1335,12 +1621,12 @@ class SeminarAdmin(ModelAdmin):
             )
         elif unsent_count > 0:
             cert_action_html = format_html(
-                '<a href="{}" data-confirm-title="Kirim E-Sertifikat Seminar" '
+                '<button type="button" data-confirm-href="{}" data-confirm-method="POST" data-confirm-title="Kirim E-Sertifikat Seminar" '
                 'data-confirm-message="Kirim e-sertifikat PDF via email aktif (Koha / manual) ke {} peserta hadir yang belum dikirimi pada acara \'{}\'?" '
                 'data-confirm-variant="primary" data-confirm-cta="Kirim Sekarang" data-async-job="1" '
-                'style="display:inline-flex; align-items:center; gap:5px; background:#047857; color:#FFFFFF; border:1px solid #065F46; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+                'style="display:inline-flex; align-items:center; gap:5px; background:#047857; color:#FFFFFF; border:1px solid #065F46; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; cursor:pointer; white-space:nowrap;">'
                 '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>'
-                'Kirim Sertifikat ({})</a>',
+                'Kirim Sertifikat ({})</button>',
                 url_send_cert, unsent_count, obj.title, unsent_count
             )
         elif attended_count > 0:
@@ -1352,10 +1638,12 @@ class SeminarAdmin(ModelAdmin):
             )
         else:
             cert_action_html = format_html(
-                '<a href="{}" title="Belum ada peserta hadir" '
-                'style="display:inline-flex; align-items:center; gap:5px; background:#F9FAFB; color:#4B5563; border:1px solid #E5E7EB; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:600; text-decoration:none; white-space:nowrap;">'
-                'Kirim Sertifikat</a>',
-                url_send_cert
+                '<button type="button" data-confirm-href="{}" data-confirm-method="POST" data-confirm-title="Kirim E-Sertifikat Seminar" '
+                'data-confirm-message="Belum ada peserta berstatus Hadir pada acara \'{}\'. Tetap periksa pengiriman?" '
+                'data-confirm-variant="primary" data-confirm-cta="Periksa Sekarang" data-async-job="1" '
+                'style="display:inline-flex; align-items:center; gap:5px; background:#F9FAFB; color:#4B5563; border:1px solid #E5E7EB; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:600; cursor:pointer; white-space:nowrap;">'
+                'Kirim Sertifikat</button>',
+                url_send_cert, obj.title
             )
 
         return format_html(
@@ -1377,17 +1665,17 @@ class SeminarAdmin(ModelAdmin):
             url_peserta, url_register, url_upload, url_export, cert_action_html
         )
 
-    @admin.action(description="Aktifkan Klaim Kode Kehadiran")
+    @admin.action(description="Aktifkan Klaim Kode Kehadiran", permissions=["change"])
     def activate_claim_code(self, request, queryset):
         updated = queryset.update(claim_code_active=True)
         self.message_user(request, f"{updated} seminar berhasil diaktifkan klaim kodenya.")
 
-    @admin.action(description="Nonaktifkan Klaim Kode Kehadiran")
+    @admin.action(description="Nonaktifkan Klaim Kode Kehadiran", permissions=["change"])
     def deactivate_claim_code(self, request, queryset):
         updated = queryset.update(claim_code_active=False)
         self.message_user(request, f"{updated} seminar berhasil dinonaktifkan klaim kodenya.")
 
-    @admin.action(description="Acak Ulang Kode Klaim")
+    @admin.action(description="Acak Ulang Kode Klaim", permissions=["change"])
     def regenerate_claim_code(self, request, queryset):
         updated = 0
         for seminar in queryset:
@@ -1437,28 +1725,25 @@ class SeminarRegistrationChangeList(ChangeList):
 
     def get_results(self, request):
         super().get_results(request)
-        ids = [str(r.member_id or '').strip().upper() for r in self.result_list if r.member_id]
-        if not ids:
-            return
-        local_map = {
-            m.member_id.strip().upper(): m.name
-            for m in Member.objects.filter(member_id__in=ids)
-        }
-        from leaderboard.cert_utils import resolve_koha_borrowers_bulk
-        koha_map = resolve_koha_borrowers_bulk(ids)
-        for reg in self.result_list:
-            key = str(reg.member_id or '').strip().upper()
-            koha_name, koha_email = koha_map.get(key, (None, None))
-            reg._resolved_name = koha_name or local_map.get(key) or None
-            reg._resolved_email = koha_email or None
+        _attach_member_contacts(self.result_list, 'member_id')
+
+
+class SeminarRegistrationAdminForm(forms.ModelForm):
+    class Meta:
+        model = SeminarRegistration
+        fields = '__all__'
+
+    def clean_member_id(self):
+        return (self.cleaned_data.get('member_id') or '').strip().upper()
 
 
 @admin.register(SeminarRegistration)
 class SeminarRegistrationAdmin(ModelAdmin):
+    form = SeminarRegistrationAdminForm
     list_display = ('member_id', 'get_member_name', 'seminar_display', 'email_display', 'registered_at', 'attended_at', 'status_badge', 'certificate_download', 'email_sent_status')
     list_filter = ('status', 'seminar', 'email_manual')
     list_select_related = ('seminar',)
-    ordering = ('-seminar__date', '-registered_at')
+    ordering = ('-seminar__date', '-seminar_id', '-registered_at')
     list_before_template = "admin/leaderboard/seminarregistration_event_tabs.html"
     search_fields = ('member_id', 'email', 'seminar__title', 'certificate_number')
     readonly_fields = ('koha_name_info', 'koha_email_info', 'registered_at', 'certificate_sent_at')
@@ -1615,47 +1900,47 @@ class SeminarRegistrationAdmin(ModelAdmin):
 
     @display(description='Nama Anggota')
     def get_member_name(self, obj):
-        cached = getattr(obj, '_resolved_name', None)
-        if cached:
-            return cached
-        from leaderboard.cert_utils import resolve_koha_borrower_contact
-        koha_name, _ = resolve_koha_borrower_contact(obj.member_id)
-        if koha_name:
-            return koha_name
-        member = Member.objects.filter(member_id__iexact=obj.member_id).first()
-        return member.name if member else 'Tidak Ditemukan di Koha'
+        return _format_resolved_member_name(obj, obj.member_id, fallback='Tidak Ditemukan di Koha')
 
-    @admin.action(description="Tandai peserta terpilih sebagai Hadir (tanpa kirim email otomatis)")
+    @admin.action(description="Tandai peserta terpilih sebagai Hadir (tanpa kirim email otomatis)", permissions=["change"])
     def mark_as_attended(self, request, queryset):
-        from django.utils import timezone
-        from django.db import transaction
-        from leaderboard.models import PointTransaction
         from leaderboard.cert_utils import generate_certificate_pdf
-        
+
         count = 0
-        for reg in queryset.filter(status='registered'):
+        pdf_errors = []
+        for reg in queryset.select_related('seminar').filter(status='registered'):
             with transaction.atomic():
                 reg.status = 'attended'
                 reg.attended_at = timezone.now()
-                reg.save()
-                
-                # Give points
-                PointTransaction.objects.create(
-                    cardnumber=reg.member_id,
-                    amount=reg.seminar.points_attend,
-                    transaction_type='seminar',
-                    description=f"Kehadiran Seminar (Admin): {reg.seminar.title}"
-                )
+                reg.save(update_fields=['status', 'attended_at'])
 
-            # Generate PDF saja; email sertifikat dikirim manual dari tombol Kirim Sertifikat
+                if reg.seminar.points_attend > 0:
+                    PointTransaction.objects.create(
+                        cardnumber=reg.member_id.strip().upper(),
+                        amount=reg.seminar.points_attend,
+                        transaction_type='seminar',
+                        description=f"Kehadiran Seminar (Admin): {reg.seminar.title}"
+                    )
+
             if reg.seminar.cert_template:
-                generate_certificate_pdf(reg)
+                try:
+                    generate_certificate_pdf(reg)
+                except Exception:
+                    pdf_errors.append(reg.member_id)
 
             count += 1
-            
-        self.message_user(request, f"{count} peserta ditandai Hadir (email sertifikat tidak dikirim otomatis).")
 
-    @admin.action(description="Generate / Regenerate Ulang Sertifikat PDF Peserta")
+        if count:
+            cache.clear()
+        self.message_user(request, f"{count} peserta ditandai Hadir (email sertifikat tidak dikirim otomatis).")
+        if pdf_errors:
+            self.message_user(
+                request,
+                f"Gagal generate PDF untuk {len(pdf_errors)} peserta: {', '.join(pdf_errors[:10])}",
+                level=messages.WARNING,
+            )
+
+    @admin.action(description="Generate / Regenerate Ulang Sertifikat PDF Peserta", permissions=["change"])
     def generate_certificates_action(self, request, queryset):
         from leaderboard.cert_utils import generate_certificate_pdf
 
@@ -1749,16 +2034,16 @@ class SeminarRegistrationAdmin(ModelAdmin):
             self.message_user(request, f"Gagal mengirim email ke {target_email}.", level=messages.ERROR)
         return redirect(change_url)
 
-    @admin.action(description="Export Excel (.xlsx) Peserta Terpilih")
+    @admin.action(description="Export Excel (.xlsx) Peserta Terpilih", permissions=["view"])
     def export_registrations_excel_action(self, request, queryset):
         from leaderboard.exports import export_seminar_registrations_excel
 
         return export_seminar_registrations_excel(
-            queryset.order_by('-seminar__date', '-registered_at'),
+            queryset.order_by('-seminar__date', '-seminar_id', '-registered_at'),
             filename_label='Peserta_Terpilih',
         )
 
-    @admin.action(description="Kirim / Kirim Ulang Email E-Sertifikat (Email Aktif/Koha)")
+    @admin.action(description="Kirim / Kirim Ulang Email E-Sertifikat (Email Aktif/Koha)", permissions=["change"])
     def send_certificates_action(self, request, queryset):
         from leaderboard.cert_utils import send_certificate_email, _resolve_participant_contact
 
@@ -1848,23 +2133,43 @@ class SeminarRegistrationAdmin(ModelAdmin):
             launch_job_thread(job_id, _run)
             return JsonResponse({'success': True, 'job_id': job_id})
 
+        from django.core.mail import get_connection
         sent = 0
         skipped = []
         failed = []
-        for reg in queryset.filter(status='attended'):
-            if not reg.seminar.cert_template:
-                continue
-            _, email = _resolve_participant_contact(reg)
-            if not email:
-                skipped.append(reg.member_id)
-                continue
-            if send_certificate_email(reg):
-                sent += 1
-            else:
-                failed.append(reg.member_id)
+        mail_conn = None
+        eligible_regs = [
+            reg for reg in queryset.select_related('seminar').filter(status='attended')
+            if reg.seminar.cert_template
+        ]
+        try:
+            if eligible_regs:
+                try:
+                    mail_conn = get_connection(fail_silently=False)
+                    mail_conn.open()
+                except Exception:
+                    mail_conn = None
+
+            for reg in eligible_regs:
+                resolved_name, email = _resolve_participant_contact(reg)
+                if not email:
+                    skipped.append(reg.member_id)
+                    continue
+                if send_certificate_email(reg, member_name=resolved_name, target_email=email, connection=mail_conn):
+                    sent += 1
+                else:
+                    failed.append(reg.member_id)
+        finally:
+            if mail_conn is not None:
+                try:
+                    mail_conn.close()
+                except Exception:
+                    pass
 
         if sent:
             self.message_user(request, f"Berhasil mengirim {sent} email e-sertifikat.", level=messages.SUCCESS)
+        elif not skipped and not failed:
+            self.message_user(request, "Tidak ada peserta berstatus Hadir dengan template sertifikat pada pilihan ini.", level=messages.INFO)
         if skipped:
             self.message_user(
                 request,

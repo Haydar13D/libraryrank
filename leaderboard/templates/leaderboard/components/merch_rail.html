@@ -63,7 +63,7 @@
         {% if reward.image_url %}
         <img src="{{ reward.image_url }}" alt="{{ reward.name }}">
         {% else %}
-        <img src="{% static 'img/merch/' %}{{ forloop.counter|default:1 }}.png" alt="{{ reward.name }}"
+        <img src="{% static 'img/merch/' %}{{ reward.id }}.png" alt="{{ reward.name }}"
           onerror="this.src='https://placehold.co/168x120/1e2230/949cae?text={{ reward.name|urlencode }}';">
         {% endif %}
       </div>

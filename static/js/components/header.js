@@ -9,6 +9,7 @@ export async function hydrateAuthWallet() {
   try {
     const res = await fetch(`/api/member/${encodeURIComponent(auth.memberId)}/`);
     if (!res.ok) {
+      window.__librankWalletFailed = true;
       window.dispatchEvent(new CustomEvent('librank:walletfailed'));
       return;
     }
@@ -42,14 +43,22 @@ export async function hydrateAuthWallet() {
       spNote.textContent = `${prefix} ${formatIndoDateShort(data.wallet_reset_date)}`;
     }
 
+    const walletClaimsCount = document.getElementById('walletClaimsCount');
+    if (walletClaimsCount && data.coupon_count !== undefined) {
+      const cnt = Number(data.coupon_count) || 0;
+      walletClaimsCount.textContent = cnt > 0 ? ` (${cnt})` : '';
+    }
+
     const walletPayload = {
       spendableXP,
       totalXP,
       rewards: Array.isArray(data.rewards) ? data.rewards : [],
     };
+    window.__librankWalletFailed = false;
     window.__librankWallet = walletPayload;
     window.dispatchEvent(new CustomEvent('librank:walletloaded', { detail: walletPayload }));
   } catch {
+    window.__librankWalletFailed = true;
     window.dispatchEvent(new CustomEvent('librank:walletfailed'));
   }
 }

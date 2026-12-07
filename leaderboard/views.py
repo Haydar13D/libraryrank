@@ -2,16 +2,39 @@ from django.shortcuts import render, get_object_or_404
 from django.http import JsonResponse, HttpResponse, HttpResponseForbidden
 from django.core.cache import cache, caches
 from django.conf import settings
+from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie, csrf_exempt
 from django.views.static import serve as static_serve
 from datetime import date, timedelta, datetime, timezone as dt_timezone
-import json
 import hashlib
+import json
+import logging
+import posixpath
 from .models import Member, Reward, PointPolicy, PointTransaction, RedemptionClaim, Seminar, SeminarRegistration, LeaderboardConfig, LevelTier
 from .koha_utils import get_live_members, get_live_member_detail, get_live_faculties_stats, get_live_books_stats, get_live_daily_visits, get_patron_category, _find_cached_live_member
 from .exports import export_excel_response, export_pdf_response
 from django.db import connections
 from django.db.models import Count, Q, Sum
+
+logger = logging.getLogger(__name__)
+
+
+def _parse_request_data(request):
+    """Parse JSON object body or fall back to form POST QueryDict."""
+    if not request.body:
+        return request.POST
+    content_type = (request.content_type or '').lower()
+    if 'application/json' in content_type or request.body.lstrip()[:1] in (b'{', b'[', b'"'):
+        try:
+            parsed = json.loads(request.body)
+        except Exception:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return request.POST
+
+
+def _safe_str(val):
+    return val.strip() if isinstance(val, str) else ''
 
 def get_date_range(request):
     today = date.today()
@@ -68,10 +91,18 @@ def _rate_store():
 
 
 def _get_client_ip(request):
-    xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
-    if xff:
-        return xff.split(',')[0].strip() or '0.0.0.0'
-    return request.META.get('REMOTE_ADDR') or '0.0.0.0'
+    remote_addr = (request.META.get('REMOTE_ADDR') or '').strip() or '0.0.0.0'
+    trusted_proxies = set(getattr(settings, 'TRUSTED_PROXY_IPS', ['127.0.0.1', '::1']))
+    if remote_addr in trusted_proxies:
+        xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
+        if xff:
+            parts = [p.strip() for p in xff.split(',') if p.strip()]
+            for candidate in reversed(parts):
+                if candidate not in trusted_proxies:
+                    return candidate
+            if parts:
+                return parts[0]
+    return remote_addr
 
 
 def _rate_key(scope, identifier):
@@ -158,14 +189,16 @@ def api_seminar_calendar_ics(request, seminar_id):
 def cache_page_server_only(timeout):
     def decorator(view_func):
         def _wrapped(request, *args, **kwargs):
+            skip_cache = request.GET.get('include_kiosk') == '1'
             key = "srv_cache_" + hashlib.md5(f"{request.path}:{request.GET.urlencode()}".encode()).hexdigest()
-            cached = cache.get(key)
-            if cached is not None:
-                res = JsonResponse(cached)
-                res['Cache-Control'] = 'no-cache, no-store, must-revalidate'
-                return res
+            if not skip_cache:
+                cached = cache.get(key)
+                if cached is not None:
+                    res = JsonResponse(cached)
+                    res['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+                    return res
             res = view_func(request, *args, **kwargs)
-            if isinstance(res, JsonResponse):
+            if not skip_cache and isinstance(res, JsonResponse) and res.status_code == 200:
                 try:
                     cache.set(key, json.loads(res.content), timeout)
                 except Exception:
@@ -199,6 +232,7 @@ def index(request):
         'coupon_count': coupon_count,
         'leaderboard_reset_date': LeaderboardConfig.get_active_reset_date().isoformat(),
         'wallet_reset_date': LeaderboardConfig.get_active_wallet_reset_date().isoformat(),
+        'today_iso': date.today().isoformat(),
     })
 
 @cache_page_server_only(60 * 10)
@@ -323,6 +357,12 @@ def api_member_detail(request, member_id):
     if not detail:
         return JsonResponse({'error': 'Not found'}, status=404)
     detail['rewards'] = rewards_list
+    detail['coupon_count'] = (
+        RedemptionClaim.objects
+        .filter(member__member_id__iexact=str(member_id or '').strip().upper())
+        .exclude(status='rejected')
+        .count()
+    )
     return JsonResponse(detail)
 
 @cache_page_server_only(60 * 10)
@@ -652,7 +692,7 @@ Detail Penukaran:
 • Merchandise      : {reward_name}
 • Poin Terpotong   : {cost} XP
 • Kode Unik Kupon  : {claim_code}
-• Tanggal Penukaran: {timezone.now().strftime('%d %B %Y %H:%M')}
+• Tanggal Penukaran: {timezone.localtime().strftime('%d %B %Y %H:%M')} WIB
 -----------------------------------------------
 
 Silakan tunjukkan email ini atau tunjukkan Kode Unik di atas kepada petugas di Meja Sirkulasi Perpustakaan untuk mengambil merchandise fisik Anda.
@@ -797,14 +837,17 @@ def _get_owner_verification_emails(member_id):
 
 def serve_protected_media(request, path):
     """Serve media files while gating seminar certificate PDFs behind NIM owner verification or staff auth."""
-    norm_path = str(path or '').lstrip('/')
+    raw = str(path or '').replace('\\', '/').lstrip('/')
+    norm_path = posixpath.normpath(raw).lstrip('/')
+    if norm_path in ('', '.') or norm_path == '..' or norm_path.startswith('../') or '/../' in f'/{norm_path}/':
+        return HttpResponseForbidden('Akses berkas ditolak.')
     if norm_path.startswith('certificates/'):
         is_staff = request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)
         if not is_staff:
             reg = SeminarRegistration.objects.filter(certificate_pdf=norm_path).first()
             if not reg or not _is_seminar_member_verified(request, reg.member_id):
                 return HttpResponseForbidden('Verifikasi pemilik NIM diperlukan untuk mengunduh e-sertifikat.')
-    return static_serve(request, path, document_root=settings.MEDIA_ROOT)
+    return static_serve(request, norm_path, document_root=settings.MEDIA_ROOT)
 
 
 def _mask_email(email):
@@ -875,13 +918,12 @@ def api_seminar_verify_owner(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
-    try:
-        data = json.loads(request.body) if request.body else request.POST
-    except Exception:
-        data = request.POST
+    data = _parse_request_data(request)
+    if data is None:
+        return JsonResponse({'success': False, 'error': 'Format JSON tidak valid.'}, status=400)
 
-    member_id = str(data.get('member_id', '')).strip().upper()
-    email_input = str(data.get('email', '')).strip().lower()
+    member_id = _safe_str(data.get('member_id')).upper()
+    email_input = _safe_str(data.get('email')).lower()
     if not member_id or not email_input:
         return JsonResponse({'success': False, 'error': 'NIM dan Email wajib diisi.'}, status=400)
 
@@ -924,13 +966,12 @@ def api_seminar_update_email(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
-    try:
-        data = json.loads(request.body) if request.body else request.POST
-    except Exception:
-        data = request.POST
+    data = _parse_request_data(request)
+    if data is None:
+        return JsonResponse({'success': False, 'error': 'Format JSON tidak valid.'}, status=400)
 
-    member_id = str(data.get('member_id', '')).strip().upper()
-    new_email = str(data.get('email', '')).strip().lower()
+    member_id = _safe_str(data.get('member_id')).upper()
+    new_email = _safe_str(data.get('email')).lower()
     if not member_id or not new_email:
         return JsonResponse({'success': False, 'error': 'NIM dan Email baru wajib diisi.'}, status=400)
 
@@ -980,9 +1021,11 @@ def api_seminar_list(request):
         )
         member_obj, koha_name, koha_email = _resolve_koha_or_local_member(member_id, create_if_missing=False)
         if member_obj:
+            fac_label = (member_obj.faculty.name if member_obj.faculty_id else '') or (member_obj.department or '')
             member_info = {
                 'member_id': member_obj.member_id,
                 'name': koha_name or member_obj.name,
+                'faculty': fac_label,
             }
             if identity_verified:
                 active_email = manual_reg_email or koha_email or (member_obj.email or '').strip()
@@ -992,6 +1035,7 @@ def api_seminar_list(request):
             member_info = {
                 'member_id': member_id,
                 'name': koha_name or member_id,
+                'faculty': '',
             }
             if identity_verified:
                 active_email = manual_reg_email or koha_email
@@ -1045,7 +1089,7 @@ def api_seminar_list(request):
             'has_certificate_file': has_certificate_file,
             'certificate_url': cert_url,
             'date': sem.date.isoformat(),
-            'date_formatted': sem.date.strftime('%d %B %Y %H:%M'),
+            'date_formatted': timezone.localtime(sem.date).strftime('%d %B %Y %H:%M'),
             'points_register': sem.points_register,
             'points_attend': sem.points_attend,
             'max_participants': max_participants,
@@ -1077,17 +1121,20 @@ def api_register_seminar(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
         
-    try:
-        data = json.loads(request.body) if request.body else request.POST
-    except Exception:
-        data = request.POST
-        
-    member_id = data.get('member_id', '').strip().upper()
-    email_input = data.get('email', '').strip().lower()
-    seminar_id = data.get('seminar_id')
-    
-    if not member_id or not seminar_id:
+    data = _parse_request_data(request)
+    if data is None:
+        return JsonResponse({'success': False, 'error': 'Format JSON tidak valid.'}, status=400)
+
+    member_id = _safe_str(data.get('member_id')).upper()
+    email_input = _safe_str(data.get('email')).lower()
+    raw_seminar_id = data.get('seminar_id')
+
+    if not member_id or raw_seminar_id is None or isinstance(raw_seminar_id, bool):
         return JsonResponse({'success': False, 'error': 'NIM dan ID Seminar harus diisi.'}, status=400)
+    try:
+        seminar_id = int(raw_seminar_id)
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': 'ID Seminar tidak valid.'}, status=400)
         
     # Validate member exists in local Member table or Koha borrowers (auto-syncing Koha patron if missing locally)
     member, _, koha_email = _resolve_koha_or_local_member(member_id, create_if_missing=True)
@@ -1125,7 +1172,8 @@ def api_register_seminar(request):
         
     now = timezone.now()
     if now < seminar.registration_open:
-        return JsonResponse({'success': False, 'error': f"Pendaftaran belum dibuka. Dibuka tanggal {seminar.registration_open.strftime('%d %B %Y %H:%M')}."}, status=400)
+        open_local = timezone.localtime(seminar.registration_open).strftime('%d %B %Y %H:%M')
+        return JsonResponse({'success': False, 'error': f"Pendaftaran belum dibuka. Dibuka tanggal {open_local} WIB."}, status=400)
     if now > seminar.registration_close:
         return JsonResponse({'success': False, 'error': 'Pendaftaran seminar sudah ditutup.'}, status=400)
         
@@ -1146,12 +1194,13 @@ def api_register_seminar(request):
                 email_manual=is_manual_email,
                 status='registered'
             )
-            PointTransaction.objects.create(
-                cardnumber=member_id,
-                amount=locked_seminar.points_register,
-                transaction_type='seminar',
-                description=f"Pendaftaran Seminar: {locked_seminar.title}"
-            )
+            if locked_seminar.points_register > 0:
+                PointTransaction.objects.create(
+                    cardnumber=member_id,
+                    amount=locked_seminar.points_register,
+                    transaction_type='seminar',
+                    description=f"Pendaftaran Seminar: {locked_seminar.title}"
+                )
 
         if email_input and email_input in preexisting_valid_emails:
             _mark_seminar_nim_verified(request, member_id)
@@ -1176,7 +1225,7 @@ Pendaftaran Anda untuk seminar berikut telah berhasil diproses:
 
 • Judul Seminar     : {seminar.title}
 • Pembicara         : {seminar.speaker}
-• Tanggal/Waktu     : {seminar.date.strftime('%d %B %Y %H:%M')}
+• Tanggal/Waktu     : {timezone.localtime(seminar.date).strftime('%d %B %Y %H:%M')} WIB
 {location_info}
 • Poin Pendaftaran  : +{seminar.points_register} XP
 
@@ -1204,8 +1253,9 @@ Perpustakaan Universitas Muhammadiyah Surakarta
             'message': f"Pendaftaran berhasil! Anda mendapatkan +{seminar.points_register} XP.",
             'points_earned': seminar.points_register
         })
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f"Gagal mendaftar: {str(e)}"}, status=500)
+    except Exception:
+        logger.exception("Error registering member=%s to seminar=%s", member_id, seminar_id)
+        return JsonResponse({'success': False, 'error': 'Terjadi kesalahan saat memproses pendaftaran. Silakan coba lagi.'}, status=500)
 
 
 def api_claim_seminar_attendance(request):
@@ -1216,29 +1266,22 @@ def api_claim_seminar_attendance(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
         
-    try:
-        data = json.loads(request.body) if request.body else request.POST
-    except Exception:
-        data = request.POST
-        
-    member_id = data.get('member_id', '').strip().upper()
-    seminar_id = data.get('seminar_id')
-    claim_code = data.get('claim_code', '').strip().upper()
-    
-    if not member_id or not seminar_id or not claim_code:
+    data = _parse_request_data(request)
+    if data is None:
+        return JsonResponse({'success': False, 'error': 'Format JSON tidak valid.'}, status=400)
+
+    member_id = _safe_str(data.get('member_id')).upper()
+    raw_seminar_id = data.get('seminar_id')
+    claim_code = _safe_str(data.get('claim_code')).upper()
+
+    if not member_id or raw_seminar_id is None or isinstance(raw_seminar_id, bool) or not claim_code:
         return JsonResponse({'success': False, 'error': 'NIM, ID Seminar, dan Kode Klaim harus diisi.'}, status=400)
-        
-    # Check registration exists
-    reg = SeminarRegistration.objects.filter(seminar_id=seminar_id, member_id=member_id).first()
-    if not reg:
-        return JsonResponse({'success': False, 'error': 'Anda belum terdaftar untuk seminar ini. Anda harus mendaftar terlebih dahulu.'}, status=400)
-        
-    if reg.status == 'attended':
-        return JsonResponse({'success': False, 'error': 'Anda sudah mengklaim poin kehadiran untuk seminar ini.'}, status=400)
-        
-    seminar = reg.seminar
-    
-    # Check active & code with brute-force rate limiting
+    try:
+        seminar_id = int(raw_seminar_id)
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': 'ID Seminar tidak valid.'}, status=400)
+
+    # Check active & code with brute-force rate limiting first
     rl_id = f"{_get_client_ip(request)}:{seminar_id}:{member_id}"
     if _is_rate_limited('seminar_claim', rl_id, limit=5):
         return JsonResponse({
@@ -1246,36 +1289,49 @@ def api_claim_seminar_attendance(request):
             'error': 'Terlalu banyak percobaan kode klaim salah. Coba lagi dalam beberapa menit.',
         }, status=429)
 
-    if not seminar.claim_code_active:
-        return JsonResponse({'success': False, 'error': 'Klaim kehadiran untuk seminar ini belum diaktifkan oleh panitia.'}, status=400)
-        
-    if seminar.claim_code.upper() != claim_code:
-        _record_rate_failure('seminar_claim', rl_id, window_seconds=600)
-        return JsonResponse({'success': False, 'error': 'Kode klaim yang dimasukkan salah.'}, status=400)
-
-    _clear_rate_limit('seminar_claim', rl_id)
-        
-    # Claim points in transaction
     from django.db import transaction
     try:
         with transaction.atomic():
+            reg = (
+                SeminarRegistration.objects
+                .select_for_update()
+                .select_related('seminar')
+                .filter(seminar_id=seminar_id, member_id=member_id)
+                .first()
+            )
+            if not reg:
+                return JsonResponse({'success': False, 'error': 'Anda belum terdaftar untuk seminar ini. Anda harus mendaftar terlebih dahulu.'}, status=400)
+
+            if reg.status == 'attended':
+                return JsonResponse({'success': False, 'error': 'Anda sudah mengklaim poin kehadiran untuk seminar ini.'}, status=400)
+
+            seminar = reg.seminar
+            if not seminar.claim_code_active:
+                return JsonResponse({'success': False, 'error': 'Klaim kehadiran untuk seminar ini belum diaktifkan oleh panitia.'}, status=400)
+
+            if seminar.claim_code.upper() != claim_code:
+                _record_rate_failure('seminar_claim', rl_id, window_seconds=600)
+                return JsonResponse({'success': False, 'error': 'Kode klaim yang dimasukkan salah.'}, status=400)
+
+            _clear_rate_limit('seminar_claim', rl_id)
+
             reg.status = 'attended'
             reg.attended_at = timezone.now()
-            member = Member.objects.filter(member_id=member_id).first()
+            member = Member.objects.filter(member_id__iexact=member_id).first()
             if not reg.email_manual and member and member.email and member.email.strip():
                 reg.email = member.email.strip().lower()
             reg.save()
-            
-            PointTransaction.objects.create(
-                cardnumber=member_id,
-                amount=seminar.points_attend,
-                transaction_type='seminar',
-                description=f"Kehadiran Seminar: {seminar.title}"
-            )
-            
+
+            if seminar.points_attend > 0:
+                PointTransaction.objects.create(
+                    cardnumber=member_id,
+                    amount=seminar.points_attend,
+                    transaction_type='seminar',
+                    description=f"Kehadiran Seminar: {seminar.title}"
+                )
+
         # Generate PDF sertifikat (pengiriman email dilakukan manual oleh admin di tabel Seminar)
         cert_url = None
-
         if seminar.cert_template:
             try:
                 from .cert_utils import generate_certificate_pdf
@@ -1283,10 +1339,8 @@ def api_claim_seminar_attendance(request):
                 if reg.certificate_pdf:
                     cert_url = reg.certificate_pdf.url
             except Exception as e:
-                import logging
-                logging.getLogger(__name__).error(f"Error generating certificate: {e}")
-            
-        # Clear cache
+                logger.error("Error generating certificate for member=%s seminar=%s: %s", member_id, seminar_id, e)
+
         from django.core.cache import cache
         cache.clear()
 
@@ -1299,8 +1353,9 @@ def api_claim_seminar_attendance(request):
             'has_certificate': bool(seminar.cert_template),
             'identity_verified': is_verified,
         })
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f"Gagal mengklaim kehadiran: {str(e)}"}, status=500)
+    except Exception:
+        logger.exception("Error claiming seminar attendance member=%s seminar=%s", member_id, seminar_id)
+        return JsonResponse({'success': False, 'error': 'Terjadi kesalahan saat mengklaim kehadiran. Silakan coba lagi.'}, status=500)
 
 
 def _get_kiosk_point_policies():

@@ -41,9 +41,9 @@
     <header class="kiosk-header">
       <div class="kiosk-brand">
         <img src="{% static 'img/logo4.png' %}" alt="UMS Library Logo" class="kiosk-logo-img logo-dark">
-        <img src="{% static 'img/UMS Lib Polos (1).png' %}" alt="UMS Library Logo" class="  logo-light"
+        <img src="{% static 'img/UMS Lib Polos (1).png' %}" alt="UMS Library Logo" class="kiosk-logo-img logo-light"
           onerror="this.style.display='none';">
-        <div class="">
+        <div class="kiosk-brand-text">
           <h1>LIBRARYRANK DISPLAY</h1>
           <p>UMS Library • Live Hall of Fame</p>
         </div>
@@ -281,8 +281,7 @@
                   <circle cx="8.5" cy="7" r="4"></circle>
                   <polyline points="17 11 19 13 23 9"></polyline>
                 </svg>
-                <span>Pendaftaran: {{ sem.registration_open|date:"d M" }} - {{ sem.registration_close|date:"d M Y"
-                  }}</span>
+                <span>Pendaftaran: {{ sem.registration_open|date:"d M" }} - {{ sem.registration_close|date:"d M Y" }}</span>
               </div>
               {% if sem.max_participants > 0 %}
               <div class="meta-row">

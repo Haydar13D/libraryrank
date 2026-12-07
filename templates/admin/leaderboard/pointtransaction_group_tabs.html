@@ -1,0 +1,607 @@
+{% if pt_total_count %}
+<style>
+  .pt-tabs-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+  }
+  html.dark .pt-tabs-wrap {
+    background: #111827;
+    border-color: #1f2937;
+  }
+  .pt-tabs-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 360px;
+    min-width: 0;
+  }
+  .pt-tabs-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #6b7280;
+    margin-right: 2px;
+    white-space: nowrap;
+  }
+  html.dark .pt-tabs-label {
+    color: #9ca3af;
+  }
+  .pt-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 9999px;
+    border: 1px solid #d1d5db;
+    background: #f9fafb;
+    color: #374151;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+  .pt-tab:hover {
+    background: #eef2ff;
+    border-color: #c7d2fe;
+    color: #2f3185;
+  }
+  .pt-tab.is-active {
+    background: #2f3185;
+    border-color: #2f3185;
+    color: #ffffff;
+  }
+  html.dark .pt-tab {
+    background: #1f2937;
+    border-color: #374151;
+    color: #d1d5db;
+  }
+  html.dark .pt-tab.is-active {
+    background: #4f46e5;
+    border-color: #4f46e5;
+    color: #ffffff;
+  }
+  .pt-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(15, 23, 42, 0.08);
+    color: inherit;
+  }
+  .pt-tab.is-active .pt-tab-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+  }
+
+  .pt-picker {
+    position: relative;
+    flex: 1 1 260px;
+    max-width: 440px;
+    min-width: 220px;
+  }
+  .pt-picker-trigger {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid #d1d5db;
+    background: #f9fafb;
+    color: #111827;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .pt-picker-trigger:hover {
+    border-color: #9ca3af;
+    background: #ffffff;
+  }
+  .pt-picker-trigger.has-selection {
+    border-color: #2f3185;
+    background: #eef2ff;
+    color: #1e1b4b;
+  }
+  html.dark .pt-picker-trigger {
+    background: #1f2937;
+    border-color: #374151;
+    color: #f3f4f6;
+  }
+  html.dark .pt-picker-trigger:hover {
+    border-color: #4b5563;
+    background: #263042;
+  }
+  html.dark .pt-picker-trigger.has-selection {
+    border-color: #6366f1;
+    background: #312e81;
+    color: #e0e7ff;
+  }
+  .pt-picker-trigger-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+  .pt-picker-caret {
+    flex-shrink: 0;
+    color: #6b7280;
+    transition: transform 0.15s ease;
+  }
+  .pt-picker.is-open .pt-picker-caret {
+    transform: rotate(180deg);
+  }
+  .pt-picker-menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    width: max(100%, 360px);
+    max-width: min(92vw, 520px);
+    background: #ffffff;
+    border: 1px solid #d1d5db;
+    border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+    z-index: 60;
+    overflow: hidden;
+  }
+  .pt-picker.is-open .pt-picker-menu {
+    display: block;
+  }
+  html.dark .pt-picker-menu {
+    background: #1f2937;
+    border-color: #374151;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  }
+  .pt-picker-search-wrap {
+    padding: 8px;
+    border-bottom: 1px solid #e5e7eb;
+    background: #f9fafb;
+  }
+  html.dark .pt-picker-search-wrap {
+    background: #111827;
+    border-bottom-color: #374151;
+  }
+  .pt-picker-search {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid #d1d5db;
+    background: #ffffff;
+    color: #111827;
+    font-size: 12.5px;
+    outline: none;
+    box-sizing: border-box;
+  }
+  .pt-picker-search:focus {
+    border-color: #4f46e5;
+  }
+  html.dark .pt-picker-search {
+    background: #1f2937;
+    border-color: #374151;
+    color: #f9fafb;
+  }
+  .pt-picker-list {
+    max-height: 280px;
+    overflow-y: auto;
+    padding: 4px;
+  }
+  .pt-group-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    text-decoration: none;
+    color: #1f2937;
+    font-size: 12.5px;
+    transition: background-color 0.12s ease;
+  }
+  .pt-group-option:hover {
+    background: #f3f4f6;
+  }
+  .pt-group-option.is-active {
+    background: #eef2ff;
+    color: #2f3185;
+  }
+  html.dark .pt-group-option {
+    color: #e5e7eb;
+  }
+  html.dark .pt-group-option:hover {
+    background: #374151;
+  }
+  html.dark .pt-group-option.is-active {
+    background: #312e81;
+    color: #e0e7ff;
+  }
+  .pt-group-option-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .pt-group-option-title {
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .pt-group-option-meta {
+    font-size: 11px;
+    color: #6b7280;
+  }
+  html.dark .pt-group-option-meta {
+    color: #9ca3af;
+  }
+  .pt-group-option-badge {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    background: #e5e7eb;
+    color: #374151;
+    white-space: nowrap;
+  }
+  .pt-group-option.is-active .pt-group-option-badge {
+    background: #2f3185;
+    color: #ffffff;
+  }
+  html.dark .pt-group-option-badge {
+    background: #374151;
+    color: #d1d5db;
+  }
+  html.dark .pt-group-option.is-active .pt-group-option-badge {
+    background: #4f46e5;
+    color: #ffffff;
+  }
+  .pt-picker-empty {
+    display: none;
+    padding: 14px 10px;
+    text-align: center;
+    font-size: 12px;
+    color: #6b7280;
+  }
+  .pt-tabs-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #6b7280;
+    white-space: nowrap;
+  }
+  html.dark .pt-tabs-right {
+    color: #9ca3af;
+  }
+  .pt-reset-link {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #2f3185;
+    text-decoration: none;
+  }
+  .pt-reset-link:hover {
+    text-decoration: underline;
+  }
+  html.dark .pt-reset-link {
+    color: #a5b4fc;
+  }
+
+  .pt-group-row td {
+    background: #f1f5f9 !important;
+    border-top: 2px solid #cbd5e1 !important;
+    border-bottom: 1px solid #cbd5e1 !important;
+    padding: 9px 14px !important;
+  }
+  html.dark .pt-group-row td {
+    background: #1e293b !important;
+    border-top-color: #334155 !important;
+    border-bottom-color: #334155 !important;
+  }
+  .pt-group-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .pt-group-title-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .pt-group-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #1e293b;
+  }
+  html.dark .pt-group-title {
+    color: #f8fafc;
+  }
+  .pt-group-meta {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #475569;
+    background: #e2e8f0;
+    padding: 2px 8px;
+    border-radius: 9999px;
+  }
+  html.dark .pt-group-meta {
+    background: #334155;
+    color: #cbd5e1;
+  }
+  .pt-group-meta--pos {
+    background: #dcfce7;
+    color: #166534;
+  }
+  html.dark .pt-group-meta--pos {
+    background: #14532d;
+    color: #bbf7d0;
+  }
+  .pt-group-meta--neg {
+    background: #ffe4e6;
+    color: #9f1239;
+  }
+  html.dark .pt-group-meta--neg {
+    background: #4c0519;
+    color: #fecdd3;
+  }
+  .pt-group-focus-link {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #2f3185;
+    text-decoration: none;
+    padding: 3px 9px;
+    border-radius: 6px;
+    border: 1px solid #c7d2fe;
+    background: #eef2ff;
+  }
+  .pt-group-focus-link:hover {
+    background: #e0e7ff;
+  }
+  html.dark .pt-group-focus-link {
+    color: #c7d2fe;
+    background: #312e81;
+    border-color: #4338ca;
+  }
+</style>
+
+<div class="pt-tabs-wrap" id="ptGroupTabsBar" role="navigation" aria-label="Kelompok Riwayat Transaksi Poin">
+  <div class="pt-tabs-left">
+    <span class="pt-tabs-label">Kelompok:</span>
+    <a href="{{ pt_all_url }}" class="pt-tab {% if not pt_active_type and not pt_active_desc %}is-active{% endif %}">
+      <span>Semua</span>
+      <span class="pt-tab-count">{{ pt_total_count }}</span>
+    </a>
+
+    {% for tab in pt_type_tabs %}
+      <a href="{{ tab.url }}" class="pt-tab {% if tab.is_active %}is-active{% endif %}">
+        <span>{{ tab.label }}</span>
+        <span class="pt-tab-count">{{ tab.count }}</span>
+      </a>
+    {% endfor %}
+
+    {% if pt_group_options %}
+    <div class="pt-picker" id="ptGroupPicker">
+      <button
+        type="button"
+        id="ptGroupPickerBtn"
+        class="pt-picker-trigger {% if pt_active_desc %}has-selection{% endif %}"
+        aria-expanded="false"
+        aria-haspopup="listbox"
+      >
+        <span class="pt-picker-trigger-label">
+          {% if pt_active_desc %}
+            {{ pt_active_desc }}
+          {% else %}
+            Pilih / Cari Kegiatan &amp; Sumber ({{ pt_group_options|length }} kelompok)...
+          {% endif %}
+        </span>
+        <svg class="pt-picker-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
+
+      <div class="pt-picker-menu" id="ptGroupPickerMenu" role="listbox">
+        <div class="pt-picker-search-wrap">
+          <input
+            type="search"
+            id="ptGroupPickerSearch"
+            class="pt-picker-search"
+            placeholder="Ketik nama seminar, reward, atau sumber..."
+            autocomplete="off"
+          >
+        </div>
+        <div class="pt-picker-list" id="ptGroupPickerList">
+          {% for g in pt_group_options %}
+            <a
+              href="{{ g.url }}"
+              class="pt-group-option {% if g.is_active %}is-active{% endif %}"
+              data-group-key="{{ g.description }}"
+              data-search="{{ g.description|lower }} {{ g.type_label|lower }} {{ g.date_label|lower }}"
+              role="option"
+              aria-selected="{% if g.is_active %}true{% else %}false{% endif %}"
+            >
+              <div class="pt-group-option-main">
+                <span class="pt-group-option-title">{{ g.description }}</span>
+                <span class="pt-group-option-meta">{{ g.type_label }}{% if g.date_label %} &bull; {{ g.date_label }}{% endif %} &bull; {{ g.net_label }}</span>
+              </div>
+              <span class="pt-group-option-badge">{{ g.tx_count }} tx</span>
+            </a>
+          {% endfor %}
+          <div class="pt-picker-empty" id="ptGroupPickerEmpty">Tidak ada sumber transaksi yang cocok.</div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="pt-tabs-right">
+    {% if pt_active_desc %}
+      <a href="{{ pt_clear_desc_url }}" class="pt-reset-link">&times; Tampilkan Semua Kelompok</a>
+    {% elif pt_active_type %}
+      <a href="{{ pt_all_url }}" class="pt-reset-link">&times; Reset Filter</a>
+    {% else %}
+      <span>{{ pt_group_options|length }} kelompok sumber</span>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    const picker = document.getElementById('ptGroupPicker');
+    const triggerBtn = document.getElementById('ptGroupPickerBtn');
+    const searchInput = document.getElementById('ptGroupPickerSearch');
+    const emptyMsg = document.getElementById('ptGroupPickerEmpty');
+    const options = Array.from(document.querySelectorAll('#ptGroupPickerList .pt-group-option'));
+
+    const filterUrlMap = new Map();
+    options.forEach((opt) => {
+      filterUrlMap.set(opt.dataset.groupKey || '', opt.getAttribute('href') || '');
+    });
+
+    if (picker && triggerBtn) {
+      const setOpen = (open) => {
+        picker.classList.toggle('is-open', open);
+        triggerBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open && searchInput) {
+          setTimeout(() => searchInput.focus(), 10);
+        }
+      };
+
+      triggerBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setOpen(!picker.classList.contains('is-open'));
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!picker.contains(e.target)) setOpen(false);
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') setOpen(false);
+      });
+
+      if (searchInput) {
+        searchInput.addEventListener('input', () => {
+          const q = searchInput.value.trim().toLowerCase();
+          let visibleCount = 0;
+          options.forEach((opt) => {
+            const matched = !q || (opt.dataset.search || '').includes(q);
+            opt.style.display = matched ? 'flex' : 'none';
+            if (matched) visibleCount += 1;
+          });
+          if (emptyMsg) {
+            emptyMsg.style.display = visibleCount === 0 ? 'block' : 'none';
+          }
+        });
+      }
+    }
+
+    {% if pt_group_rows %}
+    const tbody = document.querySelector('#result_list tbody');
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll('tr')).filter((tr) => !tr.classList.contains('pt-group-row'));
+    if (!rows.length) return;
+
+    const groups = [];
+    rows.forEach((row) => {
+      const metaEl = row.querySelector('.pt-group-cell');
+      if (!metaEl) return;
+      const title = metaEl.dataset.groupTitle || 'Transaksi Lainnya';
+      const amount = parseInt(metaEl.dataset.amount || '0', 10) || 0;
+      const lastGroup = groups[groups.length - 1];
+      if (!lastGroup || lastGroup.title !== title) {
+        groups.push({
+          title,
+          typeLabel: metaEl.dataset.groupType || '',
+          date: metaEl.dataset.groupDate || '',
+          filterUrl: filterUrlMap.get(title) || metaEl.dataset.filterUrl || '#',
+          firstRow: row,
+          count: 1,
+          netAmount: amount,
+        });
+      } else {
+        lastGroup.count += 1;
+        lastGroup.netAmount += amount;
+      }
+    });
+
+    if (!groups.length) return;
+    const colCount = rows[0].children.length || 8;
+
+    groups.forEach((grp) => {
+      const groupRow = document.createElement('tr');
+      groupRow.className = 'pt-group-row';
+
+      const td = document.createElement('td');
+      td.colSpan = colCount;
+
+      const bar = document.createElement('div');
+      bar.className = 'pt-group-bar';
+
+      const left = document.createElement('div');
+      left.className = 'pt-group-title-wrap';
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'pt-group-title';
+      titleSpan.textContent = grp.title;
+      left.appendChild(titleSpan);
+
+      if (grp.typeLabel) {
+        const typeSpan = document.createElement('span');
+        typeSpan.className = 'pt-group-meta';
+        typeSpan.textContent = grp.typeLabel;
+        left.appendChild(typeSpan);
+      }
+
+      if (grp.date) {
+        const dateSpan = document.createElement('span');
+        dateSpan.className = 'pt-group-meta';
+        dateSpan.textContent = grp.date;
+        left.appendChild(dateSpan);
+      }
+
+      const countSpan = document.createElement('span');
+      countSpan.className = 'pt-group-meta';
+      countSpan.textContent = grp.count + ' transaksi (halaman ini)';
+      left.appendChild(countSpan);
+
+      const netSpan = document.createElement('span');
+      netSpan.className = 'pt-group-meta ' + (grp.netAmount >= 0 ? 'pt-group-meta--pos' : 'pt-group-meta--neg');
+      netSpan.textContent = (grp.netAmount > 0 ? '+' : '') + grp.netAmount + ' XP';
+      left.appendChild(netSpan);
+
+      const focusLink = document.createElement('a');
+      focusLink.className = 'pt-group-focus-link';
+      focusLink.href = grp.filterUrl;
+      focusLink.textContent = 'Filter kelompok ini →';
+
+      bar.appendChild(left);
+      bar.appendChild(focusLink);
+      td.appendChild(bar);
+      groupRow.appendChild(td);
+
+      tbody.insertBefore(groupRow, grp.firstRow);
+    });
+    {% endif %}
+  });
+</script>
+{% endif %}

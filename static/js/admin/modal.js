@@ -127,13 +127,29 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target === confirmModal) closeConfirm();
   });
 
-  window.openAdminConfirmModal = ({ title, message, href, variant = 'primary', ctaLabel = 'Lanjutkan', asyncJob = false }) => {
+  const submitPostForm = (actionUrl) => {
+    if (!actionUrl || actionUrl === '#') return;
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = actionUrl;
+    form.style.display = 'none';
+    const csrfInput = document.createElement('input');
+    csrfInput.type = 'hidden';
+    csrfInput.name = 'csrfmiddlewaretoken';
+    csrfInput.value = getCsrfToken();
+    form.appendChild(csrfInput);
+    document.body.appendChild(form);
+    form.submit();
+  };
+
+  window.openAdminConfirmModal = ({ title, message, href, method = 'GET', variant = 'primary', ctaLabel = 'Lanjutkan', asyncJob = false }) => {
     const safeVariant = ['danger', 'warning', 'primary'].includes(variant) ? variant : 'primary';
     confirmTitle.textContent = title || 'Konfirmasi Tindakan';
     confirmMessage.textContent = message || '';
     confirmOk.setAttribute('href', href || '#');
     confirmOk.textContent = ctaLabel || 'Lanjutkan';
     confirmOk.dataset.asyncJob = asyncJob ? '1' : '';
+    confirmOk.dataset.method = (method || 'GET').toUpperCase();
 
     confirmOk.classList.remove('adm-modal-cta--primary', 'adm-modal-cta--danger', 'adm-modal-cta--warning');
     confirmOk.classList.add(`adm-modal-cta--${safeVariant}`);
@@ -338,14 +354,25 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   confirmOk.addEventListener('click', (e) => {
+    const targetHref = confirmOk.getAttribute('href');
+    const method = (confirmOk.dataset.method || 'GET').toUpperCase();
     if (confirmOk.dataset.asyncJob === '1') {
       e.preventDefault();
-      const targetHref = confirmOk.getAttribute('href');
       const title = confirmTitle.textContent || 'Memproses Tugas...';
       closeConfirm();
       if (targetHref && targetHref !== '#') {
-        startAsyncJobFetch(targetHref, { method: 'GET' }, title);
+        const fetchOpts = { method };
+        if (method === 'POST') {
+          fetchOpts.headers = { 'X-CSRFToken': getCsrfToken() };
+        }
+        startAsyncJobFetch(targetHref, fetchOpts, title);
       }
+      return;
+    }
+    if (method === 'POST') {
+      e.preventDefault();
+      closeConfirm();
+      submitPostForm(targetHref);
     }
   });
 
@@ -410,13 +437,21 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const postActionBtn = e.target.closest('[data-post-url]');
+    if (postActionBtn) {
+      e.preventDefault();
+      submitPostForm(postActionBtn.getAttribute('data-post-url'));
+      return;
+    }
+
     const confirmLink = e.target.closest('[data-confirm-message]');
     if (confirmLink) {
       e.preventDefault();
       window.openAdminConfirmModal({
         title: confirmLink.getAttribute('data-confirm-title') || 'Konfirmasi Tindakan',
         message: confirmLink.getAttribute('data-confirm-message') || '',
-        href: confirmLink.getAttribute('href') || '#',
+        href: confirmLink.getAttribute('data-confirm-href') || confirmLink.getAttribute('href') || '#',
+        method: confirmLink.getAttribute('data-confirm-method') || 'GET',
         variant: confirmLink.getAttribute('data-confirm-variant') || 'primary',
         ctaLabel: confirmLink.getAttribute('data-confirm-cta') || 'Lanjutkan',
         asyncJob: confirmLink.getAttribute('data-async-job') === '1',

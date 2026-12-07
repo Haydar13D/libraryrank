@@ -11,16 +11,16 @@
 
   <div class="arena-toolbar-right">
     <div class="arena-period-dropdown" id="periodDropdown"
-      data-semester-from="{{ date_from }}" data-semester-to="{{ date_to }}">
+      data-semester-from="{{ leaderboard_reset_date }}" data-semester-to="{{ today_iso }}">
       <button type="button" class="arena-period-trigger" id="periodDropdownTrigger"
         aria-expanded="false" aria-haspopup="listbox" title="Pilih periode klasemen">
         {% ui_icon 'calendar' 14 2 %}
-        <span id="periodDropdownLabel">Semester Ini</span>
+        <span id="periodDropdownLabel">{% if date_from != leaderboard_reset_date or date_to != today_iso %}Kustom{% else %}Semester Ini{% endif %}</span>
         {% ui_icon 'chevron_down' 13 '2.2' 'currentColor' 'arena-period-caret' %}
       </button>
 
       <div class="arena-period-menu" id="periodDropdownMenu" role="listbox">
-        <button type="button" class="arena-period-option active" data-preset="semester" role="option" aria-selected="true">
+        <button type="button" class="arena-period-option{% if date_from == leaderboard_reset_date and date_to == today_iso %} active{% endif %}" data-preset="semester" role="option" aria-selected="{% if date_from == leaderboard_reset_date and date_to == today_iso %}true{% else %}false{% endif %}">
           <span>Semester Ini</span>
           {% ui_icon 'check' 14 '2.4' 'currentColor' 'arena-period-check' %}
         </button>
@@ -32,7 +32,7 @@
           <span>Tahun Ini</span>
           {% ui_icon 'check' 14 '2.4' 'currentColor' 'arena-period-check' %}
         </button>
-        <button type="button" class="arena-period-option" data-preset="custom" role="option" aria-selected="false">
+        <button type="button" class="arena-period-option{% if date_from != leaderboard_reset_date or date_to != today_iso %} active{% endif %}" data-preset="custom" role="option" aria-selected="{% if date_from != leaderboard_reset_date or date_to != today_iso %}true{% else %}false{% endif %}">
           <span>Kustom Tanggal</span>
           {% ui_icon 'check' 14 '2.4' 'currentColor' 'arena-period-check' %}
         </button>

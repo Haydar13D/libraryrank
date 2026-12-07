@@ -306,13 +306,16 @@ def get_live_members(date_from, date_to, search_q=None):
     except Exception:
         tiers = []
         
-    # Manual Points from Transactions (strictly within [date_from, date_to])
+    # Manual Points from Transactions & Accurate Attended Seminar Count (strictly within [date_from, date_to])
     try:
-        from django.db.models import Sum, Count
+        from django.db.models import Sum, Q
+        from django.utils import timezone as dj_tz
+        from .models import SeminarRegistration
+
         pt_qs = PointTransaction.objects.filter(
             created_at__date__gte=date_from,
             created_at__date__lte=date_to,
-        ).values('cardnumber', 'transaction_type').annotate(total=Sum('amount'), cnt=Count('id'))
+        ).values('cardnumber', 'transaction_type').annotate(total=Sum('amount'))
         local_earned = {}
         local_redeemed = {}
         seminar_counts = {}
@@ -337,11 +340,57 @@ def get_live_members(date_from, date_to, search_q=None):
             elif amt > 0:
                 local_earned[cnum] += amt
 
-            if ttype == 'seminar':
-                seminar_counts[cnum] = seminar_counts.get(cnum, 0) + item['cnt']
-
         for cnum in local_redeemed:
             local_redeemed[cnum] = max(0, local_redeemed[cnum])
+
+        # Count distinct attended seminars from SeminarRegistration first
+        seen_seminars = set()
+        att_regs = (
+            SeminarRegistration.objects
+            .filter(status='attended')
+            .filter(
+                Q(attended_at__date__gte=date_from, attended_at__date__lte=date_to)
+                | Q(attended_at__isnull=True, registered_at__date__gte=date_from, registered_at__date__lte=date_to)
+            )
+            .select_related('seminar')
+            .values_list('member_id', 'seminar_id', 'seminar__title')
+        )
+        for mid_raw, sem_id, sem_title in att_regs:
+            cnum = str(mid_raw or '').strip().upper()
+            if not cnum or not sem_id:
+                continue
+            key = (cnum, str(sem_title or '').strip().lower() or f'#{sem_id}')
+            if key not in seen_seminars:
+                seen_seminars.add(key)
+                seminar_counts[cnum] = seminar_counts.get(cnum, 0) + 1
+
+        # Add standalone seminar PointTransactions (manual upload without Seminar FK or custom scripts),
+        # excluding registration entries and 0-XP no-ops.
+        sem_txs = (
+            PointTransaction.objects
+            .filter(
+                transaction_type='seminar',
+                amount__gt=0,
+                created_at__date__gte=date_from,
+                created_at__date__lte=date_to,
+            )
+            .exclude(description__startswith='Pendaftaran Seminar')
+            .values_list('cardnumber', 'description', 'id')
+        )
+        for mid_raw, desc, tx_id in sem_txs:
+            cnum = str(mid_raw or '').strip().upper()
+            if not cnum:
+                continue
+            raw_desc = str(desc or '').strip()
+            event_name = raw_desc
+            for prefix in ('Kehadiran Seminar (Admin):', 'Kehadiran Seminar:', 'Peserta Seminar:'):
+                if raw_desc.startswith(prefix):
+                    event_name = raw_desc[len(prefix):].strip()
+                    break
+            key = (cnum, event_name.lower() or f'tx#{tx_id}')
+            if key not in seen_seminars:
+                seen_seminars.add(key)
+                seminar_counts[cnum] = seminar_counts.get(cnum, 0) + 1
     except Exception:
         local_earned = {}
         local_redeemed = {}

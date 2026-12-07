@@ -1,13 +1,62 @@
 from django.db import models
+from django.db.models.signals import post_delete
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
+from django.core.files import File
+from django.core.files.storage import default_storage
 from django.core.validators import MaxValueValidator, MinValueValidator
+from django.dispatch import receiver
 from django.utils import timezone
 from django.utils.crypto import get_random_string
 from datetime import timedelta, date
+from io import BytesIO
+import logging
 import uuid
 import csv
 import io
 import os
+
+logger = logging.getLogger(__name__)
+
+
+def _compress_uploaded_image(image_field, max_width=1280, max_height=None, quality=85):
+    """Resize oversized uploads and transcode to space-efficient WebP while keeping alpha when present."""
+    from PIL import Image, ImageOps
+
+    img = Image.open(image_field)
+    img = ImageOps.exif_transpose(img)
+    orig_size = img.size
+
+    has_alpha = img.mode in ('RGBA', 'LA') or (img.mode == 'P' and 'transparency' in img.info)
+    img = img.convert('RGBA' if has_alpha else 'RGB')
+
+    if max_height is not None:
+        img.thumbnail((max_width, max_height), Image.Resampling.LANCZOS)
+    elif img.width > max_width:
+        ratio = max_width / float(img.width)
+        new_height = max(1, int(round(img.height * ratio)))
+        img = img.resize((max_width, new_height), Image.Resampling.LANCZOS)
+
+    output = BytesIO()
+    img.save(output, format='WEBP', quality=quality, method=6)
+    output.seek(0)
+
+    base_name = os.path.splitext(os.path.basename(image_field.name))[0] or 'upload'
+    return File(output, name=f'{base_name}.webp'), orig_size, img.size
+
+
+def _delete_field_file_if_unused(model_cls, field_name, old_name, exclude_pk=None):
+    """Delete an orphaned media file from storage when no DB row still references it."""
+    if not old_name:
+        return
+    try:
+        qs = model_cls.objects.filter(**{field_name: old_name})
+        if exclude_pk is not None:
+            qs = qs.exclude(pk=exclude_pk)
+        if not qs.exists() and default_storage.exists(old_name):
+            default_storage.delete(old_name)
+    except Exception as exc:
+        logger.warning("Failed deleting old media %s (%s.%s): %s", old_name, model_cls.__name__, field_name, exc)
 
 # ==========================================
 # 1. CORE / MASTER DATA
@@ -108,10 +157,6 @@ class PointPolicy(models.Model):
         return f"{self.action_type.capitalize()} = {self.points} XP"
 
 
-import os
-from io import BytesIO
-from django.core.files import File
-
 class Reward(models.Model):
     name = models.CharField(max_length=150)
     description = models.TextField()
@@ -131,27 +176,23 @@ class Reward(models.Model):
         return self.image.url if self.image else None
 
     def save(self, *args, **kwargs):
+        old_name = ''
+        if self.pk:
+            old_name = Reward.objects.filter(pk=self.pk).values_list('image', flat=True).first() or ''
+
         if self.image and not getattr(self.image, '_committed', True):
             try:
-                from PIL import Image
-                img = Image.open(self.image)
-                if img.mode in ("RGBA", "P"):
-                    img = img.convert("RGBA")
-                else:
-                    img = img.convert("RGB")
-                
-                img.thumbnail((500, 500), Image.Resampling.LANCZOS)
-                
-                output = BytesIO()
-                img.save(output, format='PNG', optimize=True)
-                output.seek(0)
-                
-                filename = os.path.splitext(self.image.name)[0] + '.png'
-                self.image = File(output, name=filename)
-            except Exception:
-                pass
-                
+                compressed, _, _ = _compress_uploaded_image(
+                    self.image, max_width=500, max_height=500, quality=85
+                )
+                self.image = compressed
+            except Exception as exc:
+                logger.warning("Reward image compression skipped (%s): %s", getattr(self.image, 'name', ''), exc)
+
         super().save(*args, **kwargs)
+        new_name = self.image.name if self.image else ''
+        if old_name and old_name != new_name:
+            _delete_field_file_if_unused(Reward, 'image', old_name, exclude_pk=self.pk)
 
 
 # ==========================================
@@ -363,11 +404,12 @@ class PointTransaction(models.Model):
         ('seminar', 'Seminar Attendance'),
         ('redeem', 'Redeem Reward'),
         ('manual', 'Manual Adjustment'),
+        ('other', 'Integrasi API Eksternal'),
     ]
     cardnumber = models.CharField(max_length=50, db_index=True)
     amount = models.IntegerField(help_text="Format: + for event, - for redemption")
     transaction_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='manual')
-    description = models.CharField(max_length=250)
+    description = models.CharField(max_length=250, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     
     class Meta:
@@ -537,40 +579,60 @@ class Seminar(models.Model):
         ordering = ['-date']
 
     def __str__(self):
-        return f"{self.title} ({self.date.strftime('%d %b %Y')})"
+        dt = timezone.localtime(self.date) if self.date and timezone.is_aware(self.date) else self.date
+        return f"{self.title} ({dt.strftime('%d %b %Y')})" if dt else self.title
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.registration_open and self.registration_close and self.registration_close < self.registration_open:
+            errors['registration_close'] = 'Tanggal tutup pendaftaran harus setelah tanggal buka pendaftaran.'
+        if self.event_mode in ('online', 'hybrid') and not (self.meeting_url or '').strip():
+            errors['meeting_url'] = 'Link ruang virtual wajib diisi untuk acara daring / hybrid.'
+        if self.cert_name_font_size is not None and self.cert_name_font_size <= 0:
+            errors['cert_name_font_size'] = 'Ukuran font harus lebih besar dari 0.'
+        for y_field in ('cert_name_pos_y', 'cert_nim_pos_y', 'cert_number_pos_y', 'cert_qr_pos_y'):
+            val = getattr(self, y_field, None)
+            if val is not None and val < 0:
+                errors[y_field] = 'Posisi vertikal Y tidak boleh bernilai negatif.'
+        if errors:
+            raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
         self.claim_code = (self.claim_code or '').strip().upper()
         if not self.claim_code:
             self.claim_code = generate_unique_seminar_claim_code()
 
+        old_image = ''
+        old_tpl = ''
+        if self.pk:
+            prev = Seminar.objects.filter(pk=self.pk).values('image', 'cert_template').first()
+            if prev:
+                old_image = prev.get('image') or ''
+                old_tpl = prev.get('cert_template') or ''
+
         if self.image and not getattr(self.image, '_committed', True):
             try:
-                from PIL import Image
-                img = Image.open(self.image)
-                if img.mode in ("RGBA", "P"):
-                    img = img.convert("RGBA")
-                else:
-                    img = img.convert("RGB")
-                
-                # Resize if overly large (max 1280px width)
-                if img.width > 1280:
-                    ratio = 1280 / float(img.width)
-                    new_height = int(float(img.height) * float(ratio))
-                    img = img.resize((1280, new_height), Image.Resampling.LANCZOS)
-                
-                output = io.BytesIO()
-                if img.mode == "RGBA":
-                    img.save(output, format='PNG', optimize=True)
-                else:
-                    img.save(output, format='JPEG', quality=88, optimize=True)
-                output.seek(0)
-                
-                filename = os.path.basename(self.image.name)
-                self.image = File(output, name=filename)
-            except Exception as e:
-                pass
+                compressed, _, _ = _compress_uploaded_image(self.image, max_width=1280, quality=84)
+                self.image = compressed
+            except Exception as exc:
+                logger.warning("Seminar poster compression skipped (%s): %s", getattr(self.image, 'name', ''), exc)
+
+        if self.cert_template and not getattr(self.cert_template, '_committed', True):
+            try:
+                compressed_tpl, _, _ = _compress_uploaded_image(self.cert_template, max_width=2480, quality=90)
+                self.cert_template = compressed_tpl
+            except Exception as exc:
+                logger.warning("Certificate template compression skipped (%s): %s", getattr(self.cert_template, 'name', ''), exc)
+
         super().save(*args, **kwargs)
+
+        new_image = self.image.name if self.image else ''
+        new_tpl = self.cert_template.name if self.cert_template else ''
+        if old_image and old_image != new_image:
+            _delete_field_file_if_unused(Seminar, 'image', old_image, exclude_pk=self.pk)
+        if old_tpl and old_tpl != new_tpl:
+            _delete_field_file_if_unused(Seminar, 'cert_template', old_tpl, exclude_pk=self.pk)
 
 
 class SeminarRegistration(models.Model):
@@ -643,7 +705,8 @@ class SeminarUpload(models.Model):
 
     def __str__(self):
         sem_title = self.seminar.title if self.seminar else (self.title or "Upload Seminar")
-        return f"{sem_title} ({self.created_at.strftime('%Y-%m-%d')})"
+        dt = timezone.localtime(self.created_at) if self.created_at and timezone.is_aware(self.created_at) else self.created_at
+        return f"{sem_title} ({dt.strftime('%Y-%m-%d')})" if dt else sem_title
 
     def save(self, *args, **kwargs):
         is_new = self.pk is None
@@ -675,31 +738,37 @@ class SeminarUpload(models.Model):
             try:
                 self.process_upload()
             except Exception as e:
-                print(f"Error processing Seminar Input: {e}")
+                logger.exception("Error processing Seminar Input (upload_id=%s): %s", self.pk, e)
+                raise
 
     def extract_unique_cardnumbers(self):
         """Parse unique uppercase NIMs from uploaded CSV file and/or manual textbox."""
         cardnumbers = []
         if self.csv_file:
             try:
-                self.csv_file.open('r')
-                file_content = self.csv_file.read()
-                if isinstance(file_content, bytes):
-                    file_content = file_content.decode('utf-8-sig')
+                self.csv_file.open('rb')
+                raw_content = self.csv_file.read()
+                if isinstance(raw_content, bytes):
+                    try:
+                        file_content = raw_content.decode('utf-8-sig')
+                    except UnicodeDecodeError:
+                        file_content = raw_content.decode('latin-1', errors='replace')
+                else:
+                    file_content = str(raw_content).lstrip('\ufeff')
                 csv_reader = csv.reader(io.StringIO(file_content))
                 for row in csv_reader:
                     if row and row[0].strip():
                         cardnumber = row[0].strip()
-                        if cardnumber.lower() not in ['nim', 'cardnumber', 'id', 'npm', 'username', 'no']:
+                        if cardnumber.lower() not in ['nim', 'cardnumber', 'id', 'npm', 'username', 'no'] and any(ch.isalnum() for ch in cardnumber):
                             cardnumbers.append(cardnumber.upper())
             finally:
                 self.csv_file.close()
 
         if self.manual_input:
             for line in self.manual_input.splitlines():
-                for part in line.replace(',', ' ').split():
+                for part in line.replace(',', ' ').replace(';', ' ').split():
                     cnum = part.strip()
-                    if cnum and cnum.lower() not in ['nim', 'cardnumber', 'id', 'npm', 'username', 'no']:
+                    if cnum and cnum.lower() not in ['nim', 'cardnumber', 'id', 'npm', 'username', 'no'] and any(ch.isalnum() for ch in cnum):
                         cardnumbers.append(cnum.upper())
 
         return list(dict.fromkeys(cardnumbers))
@@ -880,11 +949,11 @@ class SeminarUpload(models.Model):
                         processed=processed,
                         total=total,
                         current_nim=current_nim,
-                        succeeded=sent,
-                        skipped=len(skipped_no_email),
+                        succeeded=succeeded,
+                        skipped=skipped,
                         failed_items=failed,
-                        skipped_items=skipped_no_email,
-                        message=f"Mengirim e-sertifikat ({processed}/{total}): {current_nim or '...'}",
+                        skipped_items=skipped_items,
+                        message=f"Mengirim e-sertifikat ({processed}/{total}): {current_nim or '...'} (terkirim {sent})",
                     )
 
                 email_res = send_seminar_certificates_batch(
@@ -938,13 +1007,12 @@ class SystemLog(models.Model):
         verbose_name_plural = 'System Logs'
         
     def __str__(self):
-        return f"[{self.timestamp.strftime('%Y-%m-%d %H:%M:%S')}] {self.action} ({self.duration_ms}ms)"
+        dt = timezone.localtime(self.timestamp) if self.timestamp and timezone.is_aware(self.timestamp) else self.timestamp
+        return f"[{dt.strftime('%Y-%m-%d %H:%M:%S')}] {self.action} ({self.duration_ms}ms)" if dt else self.action
 
 # ==========================================
 # PUBLIC API INTEGRATION
 # ==========================================
-
-import uuid
 
 class APIKey(models.Model):
     name = models.CharField(max_length=100, help_text="Nama aplikasi/layanan yang menggunakan API ini")
@@ -1050,6 +1118,13 @@ class LeaderboardConfig(models.Model):
     def __str__(self):
         return "Pengaturan Klasemen"
 
+    def clean(self):
+        super().clean()
+        if self.semester_1_month and self.semester_2_month and self.semester_1_month == self.semester_2_month:
+            raise ValidationError({
+                'semester_2_month': 'Bulan Awal Semester Genap harus berbeda dari Semester Gasal.'
+            })
+
     def get_excluded_cardnumbers_set(self):
         """Mengembalikan himpunan kartu yang dikecualikan dalam huruf besar."""
         if not self.excluded_cardnumbers:
@@ -1129,4 +1204,30 @@ class LeaderboardConfig(models.Model):
             config.semester_2_month,
         )
         return max(scheduled, floor) if scheduled else floor
+
+
+@receiver(post_delete, sender=Reward)
+def _cleanup_reward_files(sender, instance, **kwargs):
+    if instance.image:
+        _delete_field_file_if_unused(Reward, 'image', instance.image.name)
+
+
+@receiver(post_delete, sender=Seminar)
+def _cleanup_seminar_files(sender, instance, **kwargs):
+    if instance.image:
+        _delete_field_file_if_unused(Seminar, 'image', instance.image.name)
+    if instance.cert_template:
+        _delete_field_file_if_unused(Seminar, 'cert_template', instance.cert_template.name)
+
+
+@receiver(post_delete, sender=SeminarRegistration)
+def _cleanup_registration_files(sender, instance, **kwargs):
+    if instance.certificate_pdf:
+        _delete_field_file_if_unused(SeminarRegistration, 'certificate_pdf', instance.certificate_pdf.name)
+
+
+@receiver(post_delete, sender=SeminarUpload)
+def _cleanup_upload_files(sender, instance, **kwargs):
+    if instance.csv_file:
+        _delete_field_file_if_unused(SeminarUpload, 'csv_file', instance.csv_file.name)
 

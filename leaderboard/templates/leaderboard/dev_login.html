@@ -43,10 +43,10 @@
     {% if form.errors %}
     <div class="errors">Invalid username or password.</div>
     {% endif %}
-    <label>Username</label>
-    <input type="text" name="username" autofocus autocomplete="username" placeholder="admin">
-    <label>Password</label>
-    <input type="password" name="password" autocomplete="current-password" placeholder="••••••••">
+    <label for="id_dev_username">Username</label>
+    <input type="text" id="id_dev_username" name="username" autofocus autocomplete="username" placeholder="admin">
+    <label for="id_dev_password">Password</label>
+    <input type="password" id="id_dev_password" name="password" autocomplete="current-password" placeholder="••••••••">
     <button type="submit" class="btn">Sign In</button>
   </form>
 

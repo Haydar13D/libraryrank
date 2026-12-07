@@ -40,14 +40,26 @@ async function fetchOverview(params) {
   try {
     const res = await fetch(`/api/overview/?${params}`);
     const data = await res.json();
+    const items = data.leaderboard || [];
     renderNominations(data.nominations);
-    renderPodium('podium-overview', (data.leaderboard || []).slice(0, 3), 'student', openMemberProfile);
-    renderList('overviewList', (data.leaderboard || []).slice(3), null, {
-      scoreKey: 'visits',
-      scoreLabel: 'XP',
-      rankOffset: 3,
-      onSelectMember: openMemberProfile,
-    });
+    if (items.length >= 2) {
+      renderPodium('podium-overview', items.slice(0, 3), 'student', openMemberProfile);
+      renderList('overviewList', items.slice(3), null, {
+        scoreKey: 'visits',
+        scoreLabel: 'XP',
+        rankOffset: 3,
+        onSelectMember: openMemberProfile,
+      });
+    } else {
+      const podiumEl = document.getElementById('podium-overview');
+      if (podiumEl) podiumEl.innerHTML = '';
+      renderList('overviewList', items, null, {
+        scoreKey: 'visits',
+        scoreLabel: 'XP',
+        rankOffset: 0,
+        onSelectMember: openMemberProfile,
+      });
+    }
   } catch (e) {
     console.error(e);
   }

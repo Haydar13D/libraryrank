@@ -303,39 +303,40 @@ function renderKioskAvatar(name, id, initials, fontSize = '1.8rem') {
 }
 
 function renderLeaderboardSlide(members) {
-  if (!members || members.length === 0) return;
+  const list = Array.isArray(members) ? members : [];
+  const slots = [
+    { rank: 1, m: list[0], fontSize: '2.2rem', fallbackLabel: 'Belum ada' },
+    { rank: 2, m: list[1], fontSize: '1.8rem', fallbackLabel: '-' },
+    { rank: 3, m: list[2], fontSize: '1.8rem', fallbackLabel: '-' },
+  ];
 
-  // Podium Spots (1, 2, 3)
-  const rank1 = members[0];
-  const rank2 = members[1];
-  const rank3 = members[2];
-
-  if (rank1) {
-    document.getElementById('podiumName1').textContent = rank1.name || rank1.id;
-    document.getElementById('podiumSub1').textContent = rank1.faculty ? `${rank1.faculty} • ${rank1.id}` : (rank1.id || '');
-    document.getElementById('podiumXp1').textContent = `${(rank1.visits || 0).toLocaleString('id-ID')} XP`;
-    document.getElementById('podiumAvatar1').innerHTML = renderKioskAvatar(rank1.name, rank1.id, rank1.initials, '2.2rem');
-  }
-
-  if (rank2) {
-    document.getElementById('podiumName2').textContent = rank2.name || rank2.id;
-    document.getElementById('podiumSub2').textContent = rank2.faculty ? `${rank2.faculty} • ${rank2.id}` : (rank2.id || '');
-    document.getElementById('podiumXp2').textContent = `${(rank2.visits || 0).toLocaleString('id-ID')} XP`;
-    document.getElementById('podiumAvatar2').innerHTML = renderKioskAvatar(rank2.name, rank2.id, rank2.initials, '1.8rem');
-  }
-
-  if (rank3) {
-    document.getElementById('podiumName3').textContent = rank3.name || rank3.id;
-    document.getElementById('podiumSub3').textContent = rank3.faculty ? `${rank3.faculty} • ${rank3.id}` : (rank3.id || '');
-    document.getElementById('podiumXp3').textContent = `${(rank3.visits || 0).toLocaleString('id-ID')} XP`;
-    document.getElementById('podiumAvatar3').innerHTML = renderKioskAvatar(rank3.name, rank3.id, rank3.initials, '1.8rem');
-  }
+  slots.forEach(({ rank, m, fontSize, fallbackLabel }) => {
+    const nameEl = document.getElementById(`podiumName${rank}`);
+    const subEl = document.getElementById(`podiumSub${rank}`);
+    const xpEl = document.getElementById(`podiumXp${rank}`);
+    const avatarEl = document.getElementById(`podiumAvatar${rank}`);
+    if (m) {
+      if (nameEl) nameEl.textContent = m.name || m.id;
+      if (subEl) subEl.textContent = m.faculty ? `${m.faculty} • ${m.id}` : (m.id || '');
+      if (xpEl) xpEl.textContent = `${(m.visits || 0).toLocaleString('id-ID')} XP`;
+      if (avatarEl) avatarEl.innerHTML = renderKioskAvatar(m.name, m.id, m.initials, fontSize);
+    } else {
+      if (nameEl) nameEl.textContent = fallbackLabel;
+      if (subEl) subEl.textContent = '-';
+      if (xpEl) xpEl.textContent = '0 XP';
+      if (avatarEl) avatarEl.textContent = `#${rank}`;
+    }
+  });
 
   // Runners up (Rank 4 to 10)
   const runnersList = document.getElementById('runnersList');
   if (runnersList) {
     runnersList.innerHTML = '';
-    const runners = members.slice(3, 10);
+    const runners = list.slice(3, 10);
+    if (runners.length === 0) {
+      runnersList.innerHTML = '<div style="padding:18px; text-align:center; color:var(--text-muted); font-size:0.9rem;">Belum ada data peringkat berikutnya.</div>';
+      return;
+    }
     runners.forEach((m, idx) => {
       const rankNum = idx + 4;
       const card = document.createElement('div');
@@ -421,11 +422,11 @@ function renderStatsSlide(data) {
           scales: {
             x: {
               grid: { color: 'rgba(255, 255, 255, 0.05)' },
-              ticks: { color: '#94a3b8', font: { family: 'Plus Jakarta Sans', weight: '600' } }
+              ticks: { color: '#94a3b8', font: { family: 'Manrope, Inter, sans-serif', weight: '600' } }
             },
             y: {
               grid: { color: 'rgba(255, 255, 255, 0.05)' },
-              ticks: { color: '#94a3b8', font: { family: 'Plus Jakarta Sans' } },
+              ticks: { color: '#94a3b8', font: { family: 'Inter, sans-serif' } },
               beginAtZero: true
             }
           }

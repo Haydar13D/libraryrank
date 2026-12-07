@@ -129,7 +129,7 @@ export function renderList(containerId, items, forceRole, { scoreKey = 'visits',
           </div>
         </div>
         <div class="lb-col lb-col-dept" title="${deptSafe}">${deptSafe || '-'}</div>
-        <div class="lb-col lb-col-score">${Number(p[scoreKey] ?? p.visits ?? 0).toLocaleString()}${scoreLabel === 'XP' ? ' <span style="font-size:0.75em; font-weight:700; color:var(--muted);">XP</span>' : ''}</div>
+        <div class="lb-col lb-col-score">${Number(p[scoreKey] ?? p.visits ?? 0).toLocaleString()}${scoreLabel ? ` <span style="font-size:0.75em; font-weight:700; color:var(--muted);">${escapeHtml(scoreLabel)}</span>` : ''}</div>
       </div>`;
   }).join('');
 

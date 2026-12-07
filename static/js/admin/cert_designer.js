@@ -10,7 +10,6 @@
     const inlineStage = document.getElementById('cert-inline-stage-wrapper');
     const btnCloseX = document.getElementById('btn-close-modal-x');
     const btnCloseApply = document.getElementById('btn-close-modal-apply');
-    const btnSaveDone = document.getElementById('modal-btn-save-done');
     const btnAutoCenter = document.getElementById('modal-btn-auto-center');
 
     const inlineImg = document.getElementById('cert-inline-stage-img');
@@ -215,7 +214,15 @@
       document.querySelectorAll('.cert-badge-qr-y').forEach((el) => { el.textContent = `${state.qrY}px`; });
       document.querySelectorAll('.cert-badge-qr-xy').forEach((el) => { el.textContent = `${state.qrX}% · ${state.qrY}px`; });
 
-      const formattedNum = state.numberTpl.replace('{num:03d}', '001').replace('{num:04d}', '0001');
+      const now = new Date();
+      const formattedNum = state.numberTpl
+        .replace(/\{num:03d\}/g, '001')
+        .replace(/\{num:04d\}/g, '0001')
+        .replace(/\{num\}/g, '1')
+        .replace(/\{year\}/g, String(now.getFullYear()))
+        .replace(/\{month\}/g, String(now.getMonth() + 1).padStart(2, '0'))
+        .replace(/\{day\}/g, String(now.getDate()).padStart(2, '0'))
+        .replace(/\{nim\}/g, 'L200210001');
       document.querySelectorAll('.cert-val-number').forEach((el) => { el.textContent = formattedNum; });
 
       if (btnPreviewRealPdf) {
@@ -301,7 +308,6 @@
     });
     btnCloseX?.addEventListener('click', closeModal);
     btnCloseApply?.addEventListener('click', closeModal);
-    btnSaveDone?.addEventListener('click', closeModal);
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && modal.style.display === 'flex') closeModal();
@@ -341,8 +347,10 @@
         isDragging = true;
         startX = e.clientX;
         startY = e.clientY;
-        initialLeftPx = ((parseFloat(element.style.left) || 50) / 100) * renderedW;
-        initialTopPx = parseFloat(element.style.top) || 0;
+        const parsedLeft = parseFloat(element.style.left);
+        const parsedTop = parseFloat(element.style.top);
+        initialLeftPx = ((Number.isFinite(parsedLeft) ? parsedLeft : 50) / 100) * renderedW;
+        initialTopPx = Number.isFinite(parsedTop) ? parsedTop : 0;
         element.setPointerCapture(e.pointerId);
         element.style.cursor = 'grabbing';
         e.preventDefault();

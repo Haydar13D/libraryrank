@@ -75,7 +75,7 @@
     </div>
 
     <div class="pt-2 flex items-center justify-end gap-3 border-t border-base-200 dark:border-base-800">
-      <button type="submit" class="px-5 py-2.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-sm font-bold cursor-pointer">
+      <button type="submit" id="btnBroadcastSubmit" class="px-5 py-2.5 rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold cursor-pointer">
         Kirim Sekarang (Live Progress)
       </button>
     </div>
@@ -85,10 +85,30 @@
 <script>
   document.addEventListener('DOMContentLoaded', function () {
     const form = document.getElementById('seminarBroadcastForm');
+    const submitBtn = document.getElementById('btnBroadcastSubmit');
     if (!form) return;
+    let isSubmitting = false;
+
     form.addEventListener('submit', async function (e) {
+      if (isSubmitting) {
+        e.preventDefault();
+        return;
+      }
+      const targetChecked = form.querySelector('input[name="target"]:checked');
+      if (targetChecked) {
+        const regCount = {{ registered_only_count|default:0 }};
+        const totalCount = {{ total_count|default:0 }};
+        const recipientCount = targetChecked.value === 'registered' ? regCount : totalCount;
+        if (recipientCount <= 0) {
+          e.preventDefault();
+          window.alert('Belum ada peserta pada target yang dipilih.');
+          return;
+        }
+      }
       if (typeof window.openAdminProgressModal !== 'function') return;
       e.preventDefault();
+      isSubmitting = true;
+      if (submitBtn) submitBtn.disabled = true;
       try {
         const fd = new FormData(form);
         const resp = await fetch(form.getAttribute('action') || window.location.href, {
@@ -97,6 +117,11 @@
           headers: { 'X-Requested-With': 'XMLHttpRequest' },
           credentials: 'same-origin',
         });
+        const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+        if (!ctype.includes('application/json')) {
+          window.alert('Respons server tidak valid (kemungkinan sesi berakhir). Muat ulang halaman dan coba lagi.');
+          return;
+        }
         const data = await resp.json();
         if (resp.ok && data.success && data.job_id) {
           window.openAdminProgressModal(data.job_id, 'Mengirim Pengingat Seminar...');
@@ -105,6 +130,9 @@
         }
       } catch (err) {
         window.alert('Koneksi terputus saat mengirim pengingat.');
+      } finally {
+        isSubmitting = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   });

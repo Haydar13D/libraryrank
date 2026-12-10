@@ -109,14 +109,16 @@ class Book(models.Model):
 # ==========================================
 
 class LevelTier(models.Model):
-    name = models.CharField(max_length=50)
-    level_num = models.IntegerField(unique=True)
-    min_xp = models.IntegerField()
-    max_xp = models.IntegerField(null=True, blank=True)
-    color = models.CharField(max_length=7, default='#95a5a6')
+    name = models.CharField(max_length=50, verbose_name="Nama Level")
+    level_num = models.IntegerField(unique=True, verbose_name="Tingkat")
+    min_xp = models.IntegerField(verbose_name="XP Minimal")
+    max_xp = models.IntegerField(null=True, blank=True, verbose_name="XP Maksimal")
+    color = models.CharField(max_length=7, default='#95a5a6', verbose_name="Kode Warna")
 
     class Meta:
         ordering = ['min_xp']
+        verbose_name = 'Tier Level'
+        verbose_name_plural = 'Tier Level'
 
     def __str__(self):
         return f"Level {self.level_num}: {self.name}"
@@ -124,44 +126,47 @@ class LevelTier(models.Model):
 
 class BadgeRule(models.Model):
     CRITERIA_CHOICES = [
-        ('visits_week', 'Visits in last 7 days'),
-        ('visits_month_top10', 'Top 10 Visits this month'),
-        ('borrows_semester', 'Borrows in last 6 months'),
-        ('custom', 'Custom / Manual'),
+        ('visits_week', 'Kunjungan 7 Hari Terakhir'),
+        ('visits_month_top10', 'Top 10 Kunjungan Bulan Ini'),
+        ('borrows_semester', 'Peminjaman 6 Bulan Terakhir'),
+        ('custom', 'Kustom / Manual'),
     ]
-    id_code = models.CharField(max_length=50, unique=True)
-    name = models.CharField(max_length=50)
-    icon = models.CharField(max_length=10)
-    image_url = models.CharField(max_length=200)
-    color = models.CharField(max_length=7)
-    desc = models.CharField(max_length=200)
-    criteria_type = models.CharField(max_length=50, choices=CRITERIA_CHOICES)
-    min_value = models.IntegerField(default=0)
+    id_code = models.CharField(max_length=50, unique=True, verbose_name="Kode ID")
+    name = models.CharField(max_length=50, verbose_name="Nama Lencana")
+    icon = models.CharField(max_length=10, verbose_name="Ikon")
+    image_url = models.CharField(max_length=200, verbose_name="URL Gambar")
+    color = models.CharField(max_length=7, verbose_name="Warna")
+    desc = models.CharField(max_length=200, verbose_name="Deskripsi")
+    criteria_type = models.CharField(max_length=50, choices=CRITERIA_CHOICES, verbose_name="Kriteria")
+    min_value = models.IntegerField(default=0, verbose_name="Nilai Minimal")
 
     class Meta:
         ordering = ['name']
+        verbose_name = 'Aturan Badge'
+        verbose_name_plural = 'Badge & Penghargaan'
 
     def __str__(self):
         return self.name
 
 
 class PointPolicy(models.Model):
-    action_type = models.CharField(max_length=50, unique=True, help_text="Contoh: visit, borrow, return_on_time, review_book")
-    points = models.IntegerField(default=10)
-    is_active = models.BooleanField(default=True)
+    action_type = models.CharField(max_length=50, unique=True, verbose_name="Jenis Aktivitas", help_text="Contoh: visit, borrow, return_on_time, review_book")
+    points = models.IntegerField(default=10, verbose_name="Jumlah Poin")
+    is_active = models.BooleanField(default=True, verbose_name="Aktif")
 
     class Meta:
-        verbose_name_plural = 'Point Policies'
+        verbose_name = 'Kebijakan Poin XP'
+        verbose_name_plural = 'Pengaturan Poin XP'
 
     def __str__(self):
         return f"{self.action_type.capitalize()} = {self.points} XP"
 
 
 class Reward(models.Model):
-    name = models.CharField(max_length=150)
-    description = models.TextField()
-    points_cost = models.IntegerField(default=100)
-    stock = models.IntegerField(default=10)
+    name = models.CharField(max_length=150, verbose_name="Nama Merchandise")
+    description = models.TextField(verbose_name="Deskripsi")
+    points_cost = models.IntegerField(default=100, verbose_name="Harga Poin (XP)")
+    stock = models.IntegerField(default=10, verbose_name="Stok")
     image = models.ImageField(
         upload_to='rewards/',
         blank=True,
@@ -169,10 +174,12 @@ class Reward(models.Model):
         verbose_name="Gambar",
         help_text="Gambar akan otomatis dikompres menjadi WebP (maks. 500x500 px)."
     )
-    is_active = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True, verbose_name="Aktif")
     
     class Meta:
         ordering = ['points_cost']
+        verbose_name = 'Merchandise'
+        verbose_name_plural = 'Daftar Merchandise'
         
     def __str__(self):
         return f"{self.name} ({self.points_cost} XP)"
@@ -207,31 +214,33 @@ class Reward(models.Model):
 
 class Member(models.Model):
     ROLE_CHOICES = [
-        ('student', 'Student'),
-        ('lecturer', 'Lecturer'),
-        ('staff', 'Staff'),
+        ('student', 'Mahasiswa'),
+        ('lecturer', 'Dosen'),
+        ('staff', 'Tendik / Staff'),
     ]
 
     user = models.OneToOneField(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='member')
-    member_id = models.CharField(max_length=20, unique=True)
-    name = models.CharField(max_length=150)
-    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='student')
-    faculty = models.ForeignKey(Faculty, on_delete=models.SET_NULL, null=True, blank=True, related_name='members')
+    member_id = models.CharField(max_length=20, unique=True, verbose_name="NIM / ID Anggota")
+    name = models.CharField(max_length=150, verbose_name="Nama Lengkap")
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='student', verbose_name="Peran")
+    faculty = models.ForeignKey(Faculty, on_delete=models.SET_NULL, null=True, blank=True, related_name='members', verbose_name="Fakultas")
 
     # Student specific
     year_enrolled = models.IntegerField(null=True, blank=True)
 
     # Lecturer/Staff specific
     title = models.CharField(max_length=100, blank=True)
-    department = models.CharField(max_length=100, blank=True)
+    department = models.CharField(max_length=100, blank=True, verbose_name="Prodi / Unit")
     email = models.EmailField(max_length=254, null=True, blank=True)
 
     photo = models.ImageField(upload_to='members/', null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
-    is_active = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True, verbose_name="Aktif")
 
     class Meta:
         ordering = ['name']
+        verbose_name = 'Pemustaka'
+        verbose_name_plural = 'Data Pemustaka'
 
     def __str__(self):
         return f"{self.member_id} — {self.name}"
@@ -406,20 +415,22 @@ class BorrowRecord(models.Model):
 
 class PointTransaction(models.Model):
     TYPE_CHOICES = [
-        ('event', 'Event Participation'),
-        ('seminar', 'Seminar Attendance'),
-        ('redeem', 'Redeem Reward'),
-        ('manual', 'Manual Adjustment'),
+        ('event', 'Partisipasi Kegiatan'),
+        ('seminar', 'Kehadiran Seminar'),
+        ('redeem', 'Penukaran Hadiah'),
+        ('manual', 'Penyesuaian Manual'),
         ('other', 'Integrasi API Eksternal'),
     ]
-    cardnumber = models.CharField(max_length=50, db_index=True)
-    amount = models.IntegerField(help_text="Format: + for event, - for redemption")
-    transaction_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='manual')
-    description = models.CharField(max_length=250, db_index=True)
-    created_at = models.DateTimeField(auto_now_add=True)
+    cardnumber = models.CharField(max_length=50, db_index=True, verbose_name="NIM / Cardnumber")
+    amount = models.IntegerField(verbose_name="Jumlah Poin", help_text="Format: + untuk masuk, - untuk penukaran")
+    transaction_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='manual', verbose_name="Tipe Transaksi")
+    description = models.CharField(max_length=250, db_index=True, verbose_name="Deskripsi")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Waktu Dibuat")
     
     class Meta:
         ordering = ['-created_at']
+        verbose_name = 'Transaksi Poin'
+        verbose_name_plural = 'Riwayat Transaksi Poin'
         
     def __str__(self):
         return f"{self.cardnumber} | {self.amount} ({self.transaction_type})"
@@ -427,20 +438,22 @@ class PointTransaction(models.Model):
 
 class RedemptionClaim(models.Model):
     STATUS_CHOICES = [
-        ('pending', 'Pending / Belum Diambil'),
-        ('claimed', 'Claimed / Sudah Diambil'),
-        ('rejected', 'Rejected / Ditolak'),
+        ('pending', 'Menunggu Diambil'),
+        ('claimed', 'Sudah Diambil'),
+        ('rejected', 'Ditolak'),
     ]
-    code = models.CharField(max_length=50, unique=True, db_index=True)
-    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='redemptions')
-    reward = models.ForeignKey(Reward, on_delete=models.CASCADE, related_name='redemptions')
-    points_spent = models.IntegerField(default=0, help_text="Jumlah poin yang dipotong saat penukaran")
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
-    created_at = models.DateTimeField(auto_now_add=True)
-    claimed_at = models.DateTimeField(null=True, blank=True)
+    code = models.CharField(max_length=50, unique=True, db_index=True, verbose_name="Kode Kupon")
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='redemptions', verbose_name="Pemustaka")
+    reward = models.ForeignKey(Reward, on_delete=models.CASCADE, related_name='redemptions', verbose_name="Merchandise")
+    points_spent = models.IntegerField(default=0, verbose_name="Poin Terpakai", help_text="Jumlah poin yang dipotong saat penukaran")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', verbose_name="Status")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Waktu Klaim")
+    claimed_at = models.DateTimeField(null=True, blank=True, verbose_name="Waktu Diambil")
 
     class Meta:
         ordering = ['-created_at']
+        verbose_name = 'Klaim Hadiah'
+        verbose_name_plural = 'Klaim Hadiah (Redeem)'
 
     def __str__(self):
         return f"{self.code} — {self.member.name} ({self.status})"
@@ -620,6 +633,8 @@ class Seminar(models.Model):
 
     class Meta:
         ordering = ['-date']
+        verbose_name = 'Event / Seminar'
+        verbose_name_plural = 'Event & Seminar'
 
     def __str__(self):
         dt = timezone.localtime(self.date) if self.date and timezone.is_aware(self.date) else self.date
@@ -704,6 +719,8 @@ class SeminarRegistration(models.Model):
     class Meta:
         ordering = ['-registered_at']
         unique_together = ('seminar', 'member_id')
+        verbose_name = 'Peserta Kegiatan'
+        verbose_name_plural = 'Daftar Peserta Kegiatan'
 
     def __str__(self):
         return f"{self.member_id} - {self.seminar.title} ({self.status})"
@@ -730,21 +747,22 @@ class SeminarUpload(models.Model):
         verbose_name='Mode Input',
         help_text='Pilih "Daftarkan Peserta Baru" untuk mencatat pendaftar di meja perpus (status Terdaftar + poin daftar), atau "Presensi & Peserta Susulan" untuk langsung menandai Hadir + poin kehadiran & e-sertifikat.'
     )
-    title = models.CharField(max_length=200, blank=True, help_text="Opsional: Judul/Catatan tambahan")
+    title = models.CharField(max_length=200, blank=True, verbose_name="Judul / Catatan", help_text="Opsional: Judul/Catatan tambahan")
     points = models.IntegerField(
         null=True,
         blank=True,
+        verbose_name="Poin XP",
         help_text="Opsional: Poin per peserta (jika dikosongkan, otomatis mengambil dari Event / Kebijakan Poin XP)"
     )
-    csv_file = models.FileField(upload_to='seminars/', help_text="Upload file CSV berisi satu kolom NIM/Cardnumber", blank=True, null=True)
-    manual_input = models.TextField(blank=True, help_text="Atau input NIM/Cardnumber mahasiswa di sini (satu NIM per baris)")
+    csv_file = models.FileField(upload_to='seminars/', verbose_name="File CSV", help_text="Upload file CSV berisi satu kolom NIM/Cardnumber", blank=True, null=True)
+    manual_input = models.TextField(blank=True, verbose_name="Input Manual NIM", help_text="Atau input NIM/Cardnumber mahasiswa di sini (satu NIM per baris)")
     send_certificates_after = models.BooleanField(
         default=False,
         verbose_name='Langsung Kirim E-Sertifikat',
         help_text="Jika Mode Input = Presensi Hadir dan seminar memiliki template sertifikat, langsung kirim email e-sertifikat ke peserta yang diproses."
     )
-    processed = models.BooleanField(default=False)
-    created_at = models.DateTimeField(auto_now_add=True)
+    processed = models.BooleanField(default=False, verbose_name="Sudah Diproses")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Waktu Upload")
 
     class Meta:
         ordering = ['-created_at']
@@ -1044,15 +1062,15 @@ class SeminarUpload(models.Model):
 # ==========================================
 
 class SystemLog(models.Model):
-    timestamp = models.DateTimeField(auto_now_add=True)
-    action = models.CharField(max_length=100)
-    duration_ms = models.FloatField(default=0)
-    details = models.TextField(blank=True)
+    timestamp = models.DateTimeField(auto_now_add=True, verbose_name="Waktu")
+    action = models.CharField(max_length=100, verbose_name="Aksi")
+    duration_ms = models.FloatField(default=0, verbose_name="Durasi (ms)")
+    details = models.TextField(blank=True, verbose_name="Detail")
     
     class Meta:
         ordering = ['-timestamp']
-        verbose_name = 'System Log'
-        verbose_name_plural = 'System Logs'
+        verbose_name = 'Log Sistem'
+        verbose_name_plural = 'Log Sistem'
         
     def __str__(self):
         dt = timezone.localtime(self.timestamp) if self.timestamp and timezone.is_aware(self.timestamp) else self.timestamp
@@ -1063,16 +1081,16 @@ class SystemLog(models.Model):
 # ==========================================
 
 class APIKey(models.Model):
-    name = models.CharField(max_length=100, help_text="Nama aplikasi/layanan yang menggunakan API ini")
-    key = models.CharField(max_length=100, unique=True, default=uuid.uuid4, editable=False)
-    is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    last_used = models.DateTimeField(null=True, blank=True)
+    name = models.CharField(max_length=100, verbose_name="Nama Layanan / Aplikasi", help_text="Nama aplikasi/layanan yang menggunakan API ini")
+    key = models.CharField(max_length=100, unique=True, default=uuid.uuid4, editable=False, verbose_name="Kunci API")
+    is_active = models.BooleanField(default=True, verbose_name="Aktif")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Dibuat")
+    last_used = models.DateTimeField(null=True, blank=True, verbose_name="Terakhir Dipakai")
 
     class Meta:
         ordering = ['-created_at']
-        verbose_name = 'API Key'
-        verbose_name_plural = 'API Keys'
+        verbose_name = 'Kunci API'
+        verbose_name_plural = 'Kunci API'
 
     def __str__(self):
         return f"{self.name} ({str(self.key)[:8]}...)"

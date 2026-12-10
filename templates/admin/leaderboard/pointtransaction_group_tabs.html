@@ -516,9 +516,7 @@
     }
 
     {% if pt_group_rows %}
-    const tbody = document.querySelector('#result_list tbody');
-    if (!tbody) return;
-    const rows = Array.from(tbody.querySelectorAll('tr')).filter((tr) => !tr.classList.contains('pt-group-row'));
+    const rows = Array.from(document.querySelectorAll('#result_list tbody tr.data-row'));
     if (!rows.length) return;
 
     const groups = [];
@@ -599,7 +597,9 @@
       td.appendChild(bar);
       groupRow.appendChild(td);
 
-      tbody.insertBefore(groupRow, grp.firstRow);
+      if (grp.firstRow && grp.firstRow.parentNode) {
+        grp.firstRow.parentNode.insertBefore(groupRow, grp.firstRow);
+      }
     });
     {% endif %}
   });

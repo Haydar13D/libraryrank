@@ -22,7 +22,20 @@ def dashboard_callback(request, context):
     )
     recent_seminars = list(Seminar.objects.order_by('-date')[:4])
 
+    user = request.user
     context.update({
+        'adm_perms': {
+            'claims': user.has_perm('leaderboard.view_redemptionclaim'),
+            'registrations': user.has_perm('leaderboard.view_seminarregistration'),
+            'seminars': user.has_perm('leaderboard.view_seminar'),
+            'seminar_add': user.has_perm('leaderboard.add_seminar'),
+            'rewards': user.has_perm('leaderboard.view_reward'),
+            'reward_add': user.has_perm('leaderboard.add_reward'),
+            'members': user.has_perm('leaderboard.view_member'),
+            'config': user.has_perm('leaderboard.view_leaderboardconfig'),
+            'transactions': user.has_perm('leaderboard.view_pointtransaction'),
+            'logs': user.has_perm('leaderboard.view_systemlog'),
+        },
         'adm_pending_claims': pending_claims_qs.count(),
         'adm_approved_claims': approved_claims_count,
         'adm_pending_registrations': SeminarRegistration.objects.filter(status='registered').count(),

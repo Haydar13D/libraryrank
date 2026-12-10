@@ -2846,5 +2846,78 @@ class SeminarMediaCompressionAndCleanupTests(TestCase):
                     self.assertIn(build_seminar_material_download_url(sem.pk), msg2.body)
 
 
+class AdminRBACAndUserAdminTests(TestCase):
+    def setUp(self):
+        from leaderboard.rbac import ensure_librarian_admin_group
+
+        self.group = ensure_librarian_admin_group(sync=True)
+        self.superadmin = User.objects.create_user(
+            username='mam708',
+            email='mam708@ums.ac.id',
+            password='pw123456',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.librarian = User.objects.create_user(
+            username='librarian1',
+            email='lib1@ums.ac.id',
+            password='pw123456',
+            is_staff=True,
+            is_superuser=False,
+        )
+        self.librarian.groups.add(self.group)
+
+    def test_librarian_operational_access_and_restricted_system_menus(self):
+        self.client.force_login(self.librarian)
+
+        for allowed_url in (
+            '/admin/',
+            '/admin/leaderboard/seminar/',
+            '/admin/leaderboard/seminarregistration/',
+            '/admin/leaderboard/reward/',
+            '/admin/leaderboard/redemptionclaim/',
+            '/admin/leaderboard/pointtransaction/',
+            '/admin/leaderboard/member/',
+        ):
+            resp = self.client.get(allowed_url)
+            self.assertEqual(resp.status_code, 200, f"Expected 200 for librarian on {allowed_url}")
+
+        dash_html = self.client.get('/admin/').content.decode('utf-8', errors='ignore')
+        self.assertNotIn('/admin/leaderboard/apikey/', dash_html)
+        self.assertNotIn('/admin/auth/user/', dash_html)
+        self.assertNotIn('/admin/leaderboard/systemlog/', dash_html)
+
+        for forbidden_url in (
+            '/admin/leaderboard/apikey/',
+            '/admin/leaderboard/systemlog/',
+            '/admin/leaderboard/leaderboardconfig/',
+            '/admin/leaderboard/pointpolicy/',
+            '/admin/auth/user/',
+            '/admin/auth/group/',
+        ):
+            resp = self.client.get(forbidden_url)
+            self.assertEqual(resp.status_code, 403, f"Expected 403 for librarian on {forbidden_url}")
+
+    def test_superadmin_can_manage_unfold_user_group_and_api_keys(self):
+        self.client.force_login(self.superadmin)
+
+        for url in (
+            '/admin/auth/user/',
+            f'/admin/auth/user/{self.librarian.pk}/change/',
+            '/admin/auth/user/add/',
+            f'/admin/auth/user/{self.librarian.pk}/password/',
+            '/admin/auth/group/',
+            f'/admin/auth/group/{self.group.pk}/change/',
+            '/admin/leaderboard/apikey/',
+        ):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, f"Expected 200 for superadmin on {url}")
+
+        list_html = self.client.get('/admin/auth/user/').content.decode('utf-8', errors='ignore')
+        self.assertIn('Superadmin', list_html)
+        self.assertIn('Admin Perpustakaan', list_html)
+
+
+
 
 

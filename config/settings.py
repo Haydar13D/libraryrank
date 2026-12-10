@@ -193,6 +193,11 @@ KOHA_STUDENT_CATEGORIES   = env.list('KOHA_STUDENT_CATEGORIES',   default=['S', 
 KOHA_LECTURER_CATEGORIES  = env.list('KOHA_LECTURER_CATEGORIES',  default=['L', 'LEC', 'DOSEN', 'FACULTY', 'TC1', 'TC2', 'TC3'])
 KOHA_STAFF_CATEGORIES     = env.list('KOHA_STAFF_CATEGORIES',     default=['STAFF', 'STF', 'KARYAWAN', 'PEGAWAI', 'STAF1', 'STAF2', 'STAF3'])
 KOHA_LIBRARIAN_CATEGORIES = env.list('KOHA_LIBRARIAN_CATEGORIES', default=['LIBRARIAN'])
+SUPERADMIN_USERNAMES = [
+    u.strip().lower()
+    for u in env.list('SUPERADMIN_USERNAMES', default=['mam708'])
+    if u.strip()
+]
 
 # Koha branchcode → faculty display name
 KOHA_BRANCH_FACULTY_MAP = {
@@ -321,107 +326,154 @@ UNFOLD = {
             {
                 "title": "Pangkalan Data",
                 "separator": True,
+                "permission": lambda request: request.user.has_perm("leaderboard.view_member"),
                 "items": [
                     {
-                        "title": "Members (Anggota)",
+                        "title": "Data Pemustaka",
                         "icon": "people",
                         "link": reverse_lazy("admin:leaderboard_member_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_member"),
                     },
                 ],
             },
             {
                 "title": "Aturan Main & Gamifikasi",
                 "separator": True,
+                "permission": lambda request: any(
+                    request.user.has_perm(p)
+                    for p in (
+                        "leaderboard.view_leveltier",
+                        "leaderboard.view_badgerule",
+                        "leaderboard.view_pointpolicy",
+                        "leaderboard.view_leaderboardconfig",
+                    )
+                ),
                 "items": [
                     {
-                        "title": "Level & Tiers",
+                        "title": "Tier Level",
                         "icon": "leaderboard",
                         "link": reverse_lazy("admin:leaderboard_leveltier_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_leveltier"),
                     },
                     {
                         "title": "Badge & Penghargaan",
                         "icon": "military_tech",
                         "link": reverse_lazy("admin:leaderboard_badgerule_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_badgerule"),
                     },
                     {
                         "title": "Pengaturan Poin XP",
                         "icon": "rule",
                         "link": reverse_lazy("admin:leaderboard_pointpolicy_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_pointpolicy"),
                     },
                     {
-                        "title": "Setting Sistem & Klasemen",
+                        "title": "Pengaturan Sistem & Klasemen",
                         "icon": "tune",
                         "link": reverse_lazy("admin:leaderboard_leaderboardconfig_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_leaderboardconfig"),
                     },
                 ],
             },
             {
                 "title": "Event & Riwayat Poin",
                 "separator": True,
+                "permission": lambda request: any(
+                    request.user.has_perm(p)
+                    for p in (
+                        "leaderboard.view_seminar",
+                        "leaderboard.view_seminarregistration",
+                        "leaderboard.view_seminarupload",
+                        "leaderboard.view_pointtransaction",
+                    )
+                ),
                 "items": [
                     {
                         "title": "Event & Seminar",
                         "icon": "event",
                         "link": reverse_lazy("admin:leaderboard_seminar_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_seminar"),
                     },
                     {
                         "title": "Daftar Peserta Kegiatan",
                         "icon": "how_to_reg",
                         "link": reverse_lazy("admin:leaderboard_seminarregistration_changelist"),
                         "badge": "leaderboard.badges.get_pending_registrations",
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_seminarregistration"),
                     },
                     {
                         "title": "Daftar & Presensi Peserta Manual",
                         "icon": "upload_file",
                         "link": reverse_lazy("admin:leaderboard_seminarupload_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_seminarupload"),
                     },
                     {
                         "title": "Riwayat Transaksi Poin",
                         "icon": "receipt_long",
                         "link": reverse_lazy("admin:leaderboard_pointtransaction_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_pointtransaction"),
                     },
                 ],
             },
             {
                 "title": "Merchandise & Redeem",
                 "separator": True,
+                "permission": lambda request: any(
+                    request.user.has_perm(p)
+                    for p in ("leaderboard.view_reward", "leaderboard.view_redemptionclaim")
+                ),
                 "items": [
                     {
                         "title": "Daftar Merchandise",
                         "icon": "card_giftcard",
                         "link": reverse_lazy("admin:leaderboard_reward_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_reward"),
                     },
                     {
                         "title": "Klaim Hadiah (Redeem)",
                         "icon": "redeem",
                         "link": reverse_lazy("admin:leaderboard_redemptionclaim_changelist"),
                         "badge": "leaderboard.badges.get_pending_claims",
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_redemptionclaim"),
                     },
                 ],
             },
             {
                 "title": "Sistem & Integrasi API",
                 "separator": True,
+                "permission": lambda request: any(
+                    request.user.has_perm(p)
+                    for p in (
+                        "leaderboard.view_apikey",
+                        "leaderboard.view_systemlog",
+                        "auth.view_user",
+                        "auth.view_group",
+                    )
+                ),
                 "items": [
                     {
-                        "title": "API Keys",
+                        "title": "Kunci API",
                         "icon": "vpn_key",
                         "link": reverse_lazy("admin:leaderboard_apikey_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_apikey"),
                     },
                     {
                         "title": "Log Sistem (Error)",
                         "icon": "bug_report",
                         "link": reverse_lazy("admin:leaderboard_systemlog_changelist"),
+                        "permission": lambda request: request.user.has_perm("leaderboard.view_systemlog"),
                     },
                     {
                         "title": "Pengguna Admin",
                         "icon": "admin_panel_settings",
                         "link": reverse_lazy("admin:auth_user_changelist"),
+                        "permission": lambda request: request.user.has_perm("auth.view_user"),
                     },
                     {
                         "title": "Grup & Hak Akses",
                         "icon": "group",
                         "link": reverse_lazy("admin:auth_group_changelist"),
+                        "permission": lambda request: request.user.has_perm("auth.view_group"),
                     },
                 ],
             },

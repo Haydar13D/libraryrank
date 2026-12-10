@@ -1,12 +1,15 @@
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.views.main import ChangeList
+from django.contrib.auth.admin import GroupAdmin as BaseGroupAdmin, UserAdmin as BaseUserAdmin
+from django.contrib.auth.models import Group, User
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models, transaction
 from django.db.models import Count, F, Max, OuterRef, Q, Subquery, Sum
 from urllib.parse import urlencode
 from unfold.admin import ModelAdmin
 from unfold.decorators import display, action
+from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 from unfold.widgets import DATETIME_CLASSES
 from django.core.management import call_command
 import io
@@ -237,7 +240,12 @@ class LevelTierAdmin(ModelAdmin):
 
     @display(description='Warna')
     def color_badge(self, obj):
-        return format_html('<span style="background-color: {}; padding: 4px 8px; border-radius: 4px; color: #fff; font-weight: bold;">{}</span>', obj.color, obj.color)
+        return format_html(
+            '<span class="adm-chip" style="background-color: {}; border-color: {}; color: #fff;">{}</span>',
+            obj.color,
+            obj.color,
+            obj.color,
+        )
 
 @admin.register(BadgeRule)
 class BadgeRuleAdmin(ModelAdmin):
@@ -247,6 +255,21 @@ class BadgeRuleAdmin(ModelAdmin):
 class PointPolicyAdmin(ModelAdmin):
     list_display = ['action_type', 'points', 'is_active']
     list_editable = ['points', 'is_active']
+
+def _render_status_switch(url_toggle, is_active, active_title, inactive_title, aria_label):
+    state_cls = ' is-on' if is_active else ''
+    title = active_title if is_active else inactive_title
+    return format_html(
+        '<button type="button" data-post-url="{}" aria-label="{}" title="{}" '
+        'class="adm-switch{}">'
+        '<span class="adm-switch-thumb"></span>'
+        '</button>',
+        url_toggle,
+        aria_label,
+        title,
+        state_cls,
+    )
+
 
 @admin.register(Reward)
 class RewardAdmin(ModelAdmin):
@@ -282,23 +305,18 @@ class RewardAdmin(ModelAdmin):
     @display(description='Aksi')
     def action_buttons(self, obj):
         url_edit = reverse('admin:leaderboard_reward_change', args=[obj.id])
-        btn_edit = format_html('<a href="{}" style="background-color: #3b82f6; color: white; padding: 4px 12px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 12px;">Edit</a>', url_edit)
+        btn_edit = format_html('<a href="{}" class="adm-btn adm-btn--sm adm-btn--neutral">Edit</a>', url_edit)
 
         url_toggle = reverse('admin:toggle_reward_active', args=[obj.id])
-        if obj.is_active:
-            btn_toggle = format_html(
-                '<button type="button" data-post-url="{}" aria-label="Nonaktifkan {}" title="Matikan" '
-                'style="display: inline-flex; align-items: center; width: 44px; height: 24px; padding: 0; border: none; cursor: pointer; background-color: #10b981; border-radius: 9999px; transition: background-color 0.2s;">'
-                '<span style="display: inline-block; width: 18px; height: 18px; background-color: white; border-radius: 50%; transform: translateX(22px); transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.3);"></span>'
-                '</button>', url_toggle, obj.name)
-        else:
-            btn_toggle = format_html(
-                '<button type="button" data-post-url="{}" aria-label="Aktifkan {}" title="Sediakan" '
-                'style="display: inline-flex; align-items: center; width: 44px; height: 24px; padding: 0; border: none; cursor: pointer; background-color: #d1d5db; border-radius: 9999px; transition: background-color 0.2s;">'
-                '<span style="display: inline-block; width: 18px; height: 18px; background-color: white; border-radius: 50%; transform: translateX(4px); transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.3);"></span>'
-                '</button>', url_toggle, obj.name)
+        btn_toggle = _render_status_switch(
+            url_toggle,
+            obj.is_active,
+            'Matikan',
+            'Sediakan',
+            f'{"Nonaktifkan" if obj.is_active else "Aktifkan"} {obj.name}',
+        )
 
-        return format_html('<div style="display: flex; gap: 12px; align-items: center;">{} {}</div>', btn_edit, btn_toggle)
+        return format_html('<div class="adm-action-row">{} {}</div>', btn_edit, btn_toggle)
 
     @display(description='Status', label=True)
     def status_label(self, obj):
@@ -901,57 +919,56 @@ class RedemptionClaimAdmin(ModelAdmin):
         created_str = local_dt.strftime('%d %b %Y, %H:%M') if local_dt else '-'
 
         btn_detail = format_html(
-            '<button type="button" class="show-detail-modal-btn" '
-            'data-code="{}" data-member="{}" data-reward="{}" data-date="{}" data-edit-url="{}" '
-            'style="background-color: #3b82f6; color: white; padding: 4px 12px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 12px; border: none; cursor: pointer; white-space: nowrap;">Detail</button>',
+            '<button type="button" class="show-detail-modal-btn adm-btn adm-btn--sm adm-btn--neutral" '
+            'data-code="{}" data-member="{}" data-reward="{}" data-date="{}" data-edit-url="{}">Detail</button>',
             obj.code, obj.member.name if obj.member else '-', obj.reward.name if obj.reward else '-', created_str, url_edit
         )
 
         if obj.status == 'pending':
             url_process = reverse('admin:process_redemption_claim', args=[obj.id])
             btn_process = format_html(
-                '<button type="button" data-confirm-href="{}" data-confirm-method="POST" data-confirm-title="Tandai Klaim Selesai?" '
+                '<button type="button" class="adm-btn adm-btn--sm adm-btn--navy" '
+                'data-confirm-href="{}" data-confirm-method="POST" data-confirm-title="Tandai Klaim Selesai?" '
                 'data-confirm-message="Pastikan pemustaka sudah menerima merchandise fisik sebelum menyelesaikan klaim ini." '
-                'data-confirm-variant="primary" data-confirm-cta="Ya, Tandai Selesai" '
-                'style="background-color: #2F3185; color: white; padding: 5px 12px; border-radius: 7px; border: none; cursor: pointer; font-weight: 600; font-size: 12px; white-space: nowrap;">Tandai Selesai</button>',
+                'data-confirm-variant="primary" data-confirm-cta="Ya, Tandai Selesai">Tandai Selesai</button>',
                 url_process,
             )
 
             url_reject = reverse('admin:reject_redemption_claim', args=[obj.id])
             btn_reject = format_html(
-                '<button type="button" data-confirm-href="{}" data-confirm-method="POST" data-confirm-title="Tolak Klaim Merchandise?" '
+                '<button type="button" class="adm-btn adm-btn--sm adm-btn--danger" '
+                'data-confirm-href="{}" data-confirm-method="POST" data-confirm-title="Tolak Klaim Merchandise?" '
                 'data-confirm-message="Stok barang dan poin mahasiswa akan dikembalikan otomatis ke sistem." '
-                'data-confirm-variant="danger" data-confirm-cta="Ya, Tolak Klaim" '
-                'style="background-color: #DC2626; color: white; padding: 5px 12px; border-radius: 7px; border: none; cursor: pointer; font-weight: 600; font-size: 12px; white-space: nowrap;">Tolak</button>',
+                'data-confirm-variant="danger" data-confirm-cta="Ya, Tolak Klaim">Tolak</button>',
                 url_reject,
             )
 
-            return format_html('<div style="display: flex; gap: 8px; align-items: center;">{} {} {}</div>', btn_detail, btn_process, btn_reject)
+            return format_html('<div class="adm-action-row">{} {} {}</div>', btn_detail, btn_process, btn_reject)
 
         elif obj.status == 'claimed':
             btn_process = format_html(
-                '<span style="display: inline-flex; align-items: center; gap: 4px; color: #059669; font-weight: 700; font-size: 12px; white-space: nowrap;">'
+                '<span class="adm-status-text adm-status-text--success">'
                 '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>'
                 'Selesai</span>'
             )
         else:
             btn_process = format_html(
-                '<span style="display: inline-flex; align-items: center; gap: 4px; color: #DC2626; font-weight: 700; font-size: 12px; white-space: nowrap;">'
+                '<span class="adm-status-text adm-status-text--danger">'
                 '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>'
                 'Ditolak</span>'
             )
 
-        return format_html('<div style="display: flex; gap: 8px; align-items: center;">{} {}</div>', btn_detail, btn_process)
+        return format_html('<div class="adm-action-row">{} {}</div>', btn_detail, btn_process)
 
     @display(description='Status', label=True)
     def status_badge(self, obj):
         if obj.status == 'claimed':
-            return "Claimed"
+            return "Sudah Diambil"
         elif obj.status == 'rejected':
-            return "Rejected"
-        return "Pending"
+            return "Ditolak"
+        return "Menunggu"
 
-    @admin.action(description="Mark selected claims as Claimed / Sudah Diambil", permissions=["change"])
+    @admin.action(description="Tandai klaim terpilih sebagai Sudah Diambil", permissions=["change"])
     def mark_as_claimed(self, request, queryset):
         updated = queryset.filter(status='pending').update(status='claimed', claimed_at=timezone.now())
         cache.clear()
@@ -1565,10 +1582,10 @@ class SeminarAdmin(ModelAdmin):
     def claim_code_badge(self, obj):
         proj_url = reverse('admin:seminar_projector', args=[obj.id])
         return format_html(
-            '<div style="display:inline-flex; align-items:center; gap:5px; white-space:nowrap;">'
-            '<span style="display:inline-flex; align-items:center; background:#F3F4F6; color:#111827; border:1px solid #E5E7EB; padding:3px 8px; border-radius:6px; font-family:ui-monospace,JetBrains Mono,monospace; font-size:11px; font-weight:600;">{}</span>'
+            '<div class="adm-action-row">'
+            '<span class="adm-chip">{}</span>'
             '<a href="{}" target="_blank" title="Buka Layar Proyektor QR &amp; Kode Klaim" '
-            'style="display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:6px; border:1px solid #D1D5DB; background:#FFFFFF; color:#374151; text-decoration:none;">'
+            'class="adm-btn adm-btn--sm adm-btn--neutral" style="width:26px; height:26px; padding:0;">'
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
             '<rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect>'
             '<rect x="3" y="14" width="7" height="7"></rect><path d="M14 14h3v3h-3z"></path><path d="M17 17h4v4h-4z"></path></svg>'
@@ -1612,20 +1629,12 @@ class SeminarAdmin(ModelAdmin):
     @display(description='Status Kode')
     def code_status(self, obj):
         url_toggle = reverse('admin:toggle_seminar_claim_code', args=[obj.id])
-        if obj.claim_code_active:
-            return format_html(
-                '<button type="button" data-post-url="{}" aria-label="Nonaktifkan kode klaim {}" title="Aktif - klik untuk nonaktifkan" '
-                'style="display:inline-flex; align-items:center; width:44px; height:24px; padding:0; border:none; cursor:pointer; background-color:#10b981; border-radius:9999px; transition:background-color 0.2s;">'
-                '<span style="display:inline-block; width:18px; height:18px; background-color:#ffffff; border-radius:50%; transform:translateX(22px); transition:transform 0.2s; box-shadow:0 1px 3px rgba(0,0,0,0.3);"></span>'
-                '</button>',
-                url_toggle, obj.title
-            )
-        return format_html(
-            '<button type="button" data-post-url="{}" aria-label="Aktifkan kode klaim {}" title="Nonaktif - klik untuk aktifkan" '
-            'style="display:inline-flex; align-items:center; width:44px; height:24px; padding:0; border:none; cursor:pointer; background-color:#d1d5db; border-radius:9999px; transition:background-color 0.2s;">'
-            '<span style="display:inline-block; width:18px; height:18px; background-color:#ffffff; border-radius:50%; transform:translateX(4px); transition:transform 0.2s; box-shadow:0 1px 3px rgba(0,0,0,0.3);"></span>'
-            '</button>',
-            url_toggle, obj.title
+        return _render_status_switch(
+            url_toggle,
+            obj.claim_code_active,
+            'Aktif - klik untuk nonaktifkan',
+            'Nonaktif - klik untuk aktifkan',
+            f'{"Nonaktifkan" if obj.claim_code_active else "Aktifkan"} kode klaim {obj.title}',
         )
 
     @display(description='Peserta & Kehadiran')
@@ -1667,15 +1676,15 @@ class SeminarAdmin(ModelAdmin):
         if not obj.cert_template:
             cert_action_html = format_html(
                 '<span title="Unggah template e-sertifikat di halaman edit untuk mengaktifkan pengiriman" '
-                'style="display:inline-flex; align-items:center; gap:4px; background:#F3F4F6; color:#6B7280; border:1px solid #E5E7EB; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:600; white-space:nowrap;">'
-                'No Template</span>'
+                'class="adm-btn adm-btn--sm adm-btn--muted" style="cursor:default;">'
+                'Tanpa Template</span>'
             )
         elif unsent_count > 0:
             cert_action_html = format_html(
                 '<button type="button" data-confirm-href="{}" data-confirm-method="POST" data-confirm-title="Kirim E-Sertifikat Seminar" '
                 'data-confirm-message="Kirim e-sertifikat PDF via email aktif (Koha / manual) ke {} peserta hadir yang belum dikirimi pada acara \'{}\'?" '
                 'data-confirm-variant="primary" data-confirm-cta="Kirim Sekarang" data-async-job="1" '
-                'style="display:inline-flex; align-items:center; gap:5px; background:#047857; color:#FFFFFF; border:1px solid #065F46; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; cursor:pointer; white-space:nowrap;">'
+                'class="adm-btn adm-btn--sm adm-btn--emerald">'
                 '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>'
                 'Kirim Sertifikat ({})</button>',
                 url_send_cert, unsent_count, obj.title, unsent_count
@@ -1683,7 +1692,7 @@ class SeminarAdmin(ModelAdmin):
         elif attended_count > 0:
             cert_action_html = format_html(
                 '<span title="Seluruh peserta hadir sudah dikirimi sertifikat" '
-                'style="display:inline-flex; align-items:center; gap:4px; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:600; white-space:nowrap;">'
+                'class="adm-btn adm-btn--sm adm-btn--emerald-soft" style="cursor:default;">'
                 'Terkirim ({})</span>',
                 attended_count
             )
@@ -1692,26 +1701,26 @@ class SeminarAdmin(ModelAdmin):
                 '<button type="button" data-confirm-href="{}" data-confirm-method="POST" data-confirm-title="Kirim E-Sertifikat Seminar" '
                 'data-confirm-message="Belum ada peserta berstatus Hadir pada acara \'{}\'. Tetap periksa pengiriman?" '
                 'data-confirm-variant="primary" data-confirm-cta="Periksa Sekarang" data-async-job="1" '
-                'style="display:inline-flex; align-items:center; gap:5px; background:#F9FAFB; color:#4B5563; border:1px solid #E5E7EB; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:600; cursor:pointer; white-space:nowrap;">'
+                'class="adm-btn adm-btn--sm adm-btn--muted">'
                 'Kirim Sertifikat</button>',
                 url_send_cert, obj.title
             )
 
         return format_html(
-            '<div style="display:inline-flex; flex-direction:column; gap:5px;">'
-            '<div style="display:flex; align-items:center; gap:5px; white-space:nowrap;">'
-            '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#FFFFFF; color:#1F2937; border:1px solid #D1D5DB; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+            '<div class="adm-action-stack">'
+            '<div class="adm-action-row">'
+            '<a href="{}" class="adm-btn adm-btn--sm adm-btn--neutral">'
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
             'Peserta</a>'
-            '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#EEF2FF; color:#2F3185; border:1px solid #C7D2FE; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+            '<a href="{}" class="adm-btn adm-btn--sm adm-btn--soft">'
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>'
             'Daftar</a>'
-            '<a href="{}" style="display:inline-flex; align-items:center; gap:5px; background:#2F3185; color:#FFFFFF; border:1px solid #23256B; padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+            '<a href="{}" class="adm-btn adm-btn--sm adm-btn--navy">'
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>'
             'Presensi</a>'
             '</div>'
-            '<div style="display:flex; align-items:center; gap:5px; white-space:nowrap;">'
-            '<a href="{}" title="Unduh rekap peserta & kehadiran dalam format Excel (.xlsx)" style="display:inline-flex; align-items:center; gap:4px; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; padding:5px 9px; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; white-space:nowrap;">'
+            '<div class="adm-action-row">'
+            '<a href="{}" title="Unduh rekap peserta & kehadiran dalam format Excel (.xlsx)" class="adm-btn adm-btn--sm adm-btn--emerald-soft">'
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>'
             'Excel</a>'
             '{}'
@@ -1798,7 +1807,8 @@ class SeminarRegistrationAdminForm(forms.ModelForm):
 @admin.register(SeminarRegistration)
 class SeminarRegistrationAdmin(ModelAdmin):
     form = SeminarRegistrationAdminForm
-    list_display = ('member_id', 'get_member_name', 'seminar_display', 'email_display', 'waktu_daftar_hadir', 'status_badge', 'certificate_number', 'certificate_download', 'email_sent_status')
+    list_display = ('peserta_compact', 'seminar_display', 'email_display', 'waktu_daftar_hadir', 'status_badge', 'certificate_number', 'sertifikat_ringkas')
+    list_display_links = ('peserta_compact',)
     list_editable = ('certificate_number',)
     list_filter = ('status', 'seminar', 'email_manual')
     list_select_related = ('seminar',)
@@ -1865,14 +1875,31 @@ class SeminarRegistrationAdmin(ModelAdmin):
         })
         return super().changelist_view(request, extra_context=extra)
 
+    def get_list_display(self, request):
+        active_sem_id = (request.GET.get('seminar__id__exact') or '').strip()
+        if active_sem_id:
+            return ('peserta_compact', 'email_display', 'waktu_daftar_hadir', 'status_badge', 'certificate_number', 'sertifikat_ringkas')
+        return self.list_display
+
+    @display(description='Peserta', ordering='member_id')
+    def peserta_compact(self, obj):
+        name = _format_resolved_member_name(obj, obj.member_id, fallback='Tidak Ditemukan di Koha')
+        return format_html(
+            '<div class="sr-peserta-cell" title="{} ({})">'
+            '<div class="sr-peserta-name">{}</div>'
+            '<div class="sr-peserta-nim">{}</div>'
+            '</div>',
+            name, obj.member_id, name, obj.member_id,
+        )
+
     @display(description='Seminar', ordering='seminar__date')
     def seminar_display(self, obj):
         sem = obj.seminar
         date_str = timezone.localtime(sem.date).strftime('%d %b %Y') if sem.date else ''
         filter_url = f"?seminar__id__exact={sem.id}"
         return format_html(
-            '<span class="sr-seminar-cell" data-seminar-id="{}" data-seminar-title="{}" data-seminar-date="{}" data-filter-url="{}">{} ({})</span>',
-            sem.id, sem.title, date_str, filter_url, sem.title, date_str,
+            '<span class="sr-seminar-cell sr-seminar-chip" data-seminar-id="{}" data-seminar-title="{}" data-seminar-date="{}" data-filter-url="{}" title="{} ({})">{}</span>',
+            sem.id, sem.title, date_str, filter_url, sem.title, date_str, sem.title,
         )
 
     def save_model(self, request, obj, form, change):
@@ -1923,10 +1950,10 @@ class SeminarRegistrationAdmin(ModelAdmin):
 
         if obj.email_manual and raw_email:
             shown = raw_email
-            source_badge = '<span style="background:#fef3c7; color:#92400e; padding:1px 6px; border-radius:9999px; font-size:10px; font-weight:700;">Manual</span>'
+            source_badge = '<span class="adm-pill adm-pill--manual">Manual</span>'
         elif resolved_email:
             shown = resolved_email
-            source_badge = '<span style="background:#eef2ff; color:#3730a3; padding:1px 6px; border-radius:9999px; font-size:10px; font-weight:600;">Koha</span>'
+            source_badge = '<span class="adm-pill adm-pill--koha">Koha</span>'
         elif raw_email and raw_email.lower() != f"{key}@student.ums.ac.id":
             shown = raw_email
             source_badge = ''
@@ -1936,14 +1963,15 @@ class SeminarRegistrationAdmin(ModelAdmin):
 
         edit_btn = format_html(
             '<a href="{}" title="Edit / ganti email peserta ini" '
-            'style="display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:6px; border:1px solid #d1d5db; background:#ffffff; color:#374151; font-size:10.5px; font-weight:600; text-decoration:none; white-space:nowrap;">Edit</a>',
+            'class="adm-btn adm-btn--sm adm-btn--neutral" style="padding:1px 6px; font-size:10.5px; border-radius:5px;">Edit</a>',
             edit_url,
         )
         return format_html(
-            '<div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">'
-            '<span>{}</span>{}{}</div>',
+            '<div style="display:inline-flex; align-items:center; gap:5px; flex-wrap:nowrap; max-width:265px;">'
+            '<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px;" title="{}">{}</span>{}{}</div>',
             shown,
-            format_html(source_badge) if source_badge else '',
+            shown,
+            mark_safe(source_badge) if source_badge else '',
             edit_btn,
         )
 
@@ -1960,7 +1988,7 @@ class SeminarRegistrationAdmin(ModelAdmin):
         formfield = super().formfield_for_dbfield(db_field, request, **kwargs)
         if db_field.name == 'certificate_number' and formfield:
             existing_style = formfield.widget.attrs.get('style', '')
-            formfield.widget.attrs['style'] = f'{existing_style} min-width: 185px;'.strip()
+            formfield.widget.attrs['style'] = f'{existing_style} width: 155px; min-width: 140px; padding: 4px 8px; font-size: 12px; line-height: 1.3;'.strip()
             formfield.widget.attrs.setdefault('placeholder', 'Nomor sertifikat')
         return formfield
 
@@ -1969,10 +1997,12 @@ class SeminarRegistrationAdmin(ModelAdmin):
         reg_str = timezone.localtime(obj.registered_at).strftime('%d/%m/%y %H:%M') if obj.registered_at else '-'
         att_str = timezone.localtime(obj.attended_at).strftime('%d/%m/%y %H:%M') if obj.attended_at else '-'
         return format_html(
-            '<div style="font-size:11.5px; line-height:1.45; white-space:nowrap;">'
-            '<div><span style="color:#6b7280;">Daftar:</span> {}</div>'
-            '<div><span style="color:#059669; font-weight:600;">Hadir:</span> {}</div>'
+            '<div style="font-size:11px; line-height:1.35; white-space:nowrap;" title="Daftar: {} | Hadir: {}">'
+            '<div><span style="color:#6b7280;">D:</span> {}</div>'
+            '<div><span style="color:#059669; font-weight:600;">H:</span> {}</div>'
             '</div>',
+            reg_str,
+            att_str,
             reg_str,
             att_str,
         )
@@ -1980,6 +2010,35 @@ class SeminarRegistrationAdmin(ModelAdmin):
     @display(description='Status', label=True)
     def status_badge(self, obj):
         return "Hadir" if obj.status == 'attended' else "Terdaftar"
+
+    @display(description='Sertifikat & Email')
+    def sertifikat_ringkas(self, obj):
+        if obj.certificate_pdf:
+            pdf_html = format_html(
+                '<a href="{}" target="_blank" class="adm-btn adm-btn--sm adm-btn--emerald" style="padding:2px 7px; font-size:10.5px; border-radius:5px;">'
+                '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>PDF</a>',
+                obj.certificate_pdf.url,
+            )
+        elif obj.status == 'attended' and obj.seminar.cert_template:
+            pdf_html = format_html('<span class="adm-pill adm-pill--amber">Belum PDF</span>')
+        else:
+            pdf_html = format_html('<span class="text-xs text-base-400">-</span>')
+
+        if obj.certificate_sent_at:
+            mail_html = format_html(
+                '<span class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">Terkirim {}</span>',
+                timezone.localtime(obj.certificate_sent_at).strftime('%d/%m %H:%M'),
+            )
+        elif obj.status == 'attended':
+            mail_html = format_html('<span class="text-[11px] text-base-500 dark:text-base-400 whitespace-nowrap">Belum dikirim</span>')
+        else:
+            mail_html = ''
+
+        return format_html(
+            '<div style="display:inline-flex; flex-direction:column; align-items:flex-start; gap:2px; line-height:1.25;">{}{}</div>',
+            pdf_html,
+            mail_html,
+        )
 
     @display(description='Sertifikat PDF')
     def certificate_download(self, obj):
@@ -2282,6 +2341,75 @@ from .models import APIKey
 
 @admin.register(APIKey)
 class APIKeyAdmin(ModelAdmin):
-    list_display = ['name', 'key', 'is_active', 'created_at', 'last_used']
+    list_display = ['name', 'key_badge', 'is_active', 'created_at', 'last_used']
     list_filter = ['is_active']
     search_fields = ['name', 'key']
+
+    @display(description='Kunci API')
+    def key_badge(self, obj):
+        return format_html('<code class="adm-chip">{}</code>', obj.key)
+
+
+if admin.site.is_registered(User):
+    admin.site.unregister(User)
+if admin.site.is_registered(Group):
+    admin.site.unregister(Group)
+
+
+@admin.register(User)
+class UserAdmin(BaseUserAdmin, ModelAdmin):
+    form = UserChangeForm
+    add_form = UserCreationForm
+    change_password_form = AdminPasswordChangeForm
+    list_display = ['username', 'full_name_display', 'email', 'role_badge', 'groups_badge', 'is_active', 'last_login']
+    list_filter = ['is_superuser', 'is_staff', 'is_active', 'groups']
+    search_fields = ['username', 'first_name', 'last_name', 'email']
+    ordering = ['-is_superuser', '-is_staff', 'username']
+    fieldsets = (
+        (None, {'fields': ('username', 'password')}),
+        ('Informasi Pribadi', {'fields': ('first_name', 'last_name', 'email')}),
+        ('Hak Akses & Grup RBAC', {'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions')}),
+        ('Riwayat Waktu', {'fields': ('last_login', 'date_joined')}),
+    )
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('groups')
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.pk == request.user.pk:
+            return False
+        return super().has_delete_permission(request, obj)
+
+    @display(description='Nama Lengkap')
+    def full_name_display(self, obj):
+        full = obj.get_full_name().strip()
+        return full or '-'
+
+    @display(description='Peran')
+    def role_badge(self, obj):
+        if obj.is_superuser:
+            return mark_safe('<span class="adm-pill adm-pill--koha">Superadmin</span>')
+        if obj.is_staff:
+            return mark_safe('<span class="adm-pill adm-pill--emerald">Admin</span>')
+        return mark_safe('<span class="adm-pill adm-pill--manual">Pemustaka</span>')
+
+    @display(description='Grup RBAC')
+    def groups_badge(self, obj):
+        names = [g.name for g in obj.groups.all()]
+        if not names:
+            return mark_safe('<span class="text-xs text-base-400">-</span>')
+        chips = ''.join(format_html('<span class="adm-chip">{}</span>', name) for name in names)
+        return mark_safe(f'<div class="adm-action-row">{chips}</div>')
+
+
+@admin.register(Group)
+class GroupAdmin(BaseGroupAdmin, ModelAdmin):
+    list_display = ['name', 'member_count']
+    search_fields = ['name']
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(_member_count=Count('user', distinct=True))
+
+    @display(description='Jumlah Pengguna', ordering='_member_count')
+    def member_count(self, obj):
+        return getattr(obj, '_member_count', obj.user_set.count())

@@ -99,7 +99,8 @@ class CASAuthTests(TestCase):
 
         self.assertIsNotNone(auth_lib)
         self.assertTrue(auth_lib.is_staff)
-        self.assertTrue(auth_lib.is_superuser)
+        self.assertFalse(auth_lib.is_superuser)
+        self.assertTrue(auth_lib.groups.filter(name='Admin Perpustakaan').exists())
         self.assertEqual(auth_lib.member.member_id, 'LIB001')
         self.assertEqual(auth_lib.member.role, 'staff')
 
@@ -252,3 +253,62 @@ class CASAuthTests(TestCase):
         auth_user.refresh_from_db()
         self.assertEqual(auth_user.email, '')
         self.assertIsNone(auth_user.member.email)
+
+    def test_bootstrap_superadmin_mam708_gets_superuser_role(self):
+        mam_user = User.objects.create_user(username='mam708', is_staff=False, is_superuser=False)
+        request = _make_request()
+        mam_conn, _ = _mock_koha_connection(
+            ('MAM708', 'LIBRARIAN', 'PUSAT', 'Super', 'Mam', 'mam708@ums.ac.id')
+        )
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=mam_user):
+            with patch('leaderboard.cas_backend.connections', {'koha': mam_conn}):
+                auth_user = self.backend.authenticate(
+                    request, ticket='ST-MAM', service='http://testserver/accounts/callback/'
+                )
+
+        self.assertIsNotNone(auth_user)
+        self.assertTrue(auth_user.is_staff)
+        self.assertTrue(auth_user.is_superuser)
+
+    def test_existing_librarian_manual_role_and_group_preserved_across_relogin(self):
+        from django.utils import timezone
+        from django.contrib.auth.models import Group
+
+        lib_user = User.objects.create_user(
+            username='kry164',
+            is_staff=True,
+            is_superuser=False,
+            last_login=timezone.now(),
+        )
+        custom_group = Group.objects.create(name='Editor Khusus')
+        lib_user.groups.add(custom_group)
+        request = _make_request()
+        koha_conn, _ = _mock_koha_connection(
+            ('KRY164', 'LIBRARIAN', 'PUSAT', 'Karyawan', 'Uji', 'kry164@ums.ac.id')
+        )
+
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=lib_user):
+            with patch('leaderboard.cas_backend.connections', {'koha': koha_conn}):
+                auth_user = self.backend.authenticate(
+                    request, ticket='ST-KRY', service='http://testserver/accounts/callback/'
+                )
+
+        auth_user.refresh_from_db()
+        self.assertTrue(auth_user.is_staff)
+        self.assertFalse(auth_user.is_superuser)
+        self.assertEqual(list(auth_user.groups.values_list('name', flat=True)), ['Editor Khusus'])
+
+        # Manual promotion to superuser persists across subsequent CAS login
+        auth_user.is_superuser = True
+        auth_user.save(update_fields=['is_superuser'])
+        koha_conn2, _ = _mock_koha_connection(
+            ('KRY164', 'LIBRARIAN', 'PUSAT', 'Karyawan', 'Uji', 'kry164@ums.ac.id')
+        )
+        with patch('django_cas_ng.backends.CASBackend.authenticate', return_value=auth_user):
+            with patch('leaderboard.cas_backend.connections', {'koha': koha_conn2}):
+                auth_user2 = self.backend.authenticate(
+                    _make_request(), ticket='ST-KRY2', service='http://testserver/accounts/callback/'
+                )
+        auth_user2.refresh_from_db()
+        self.assertTrue(auth_user2.is_superuser)

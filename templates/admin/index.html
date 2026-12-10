@@ -33,14 +33,18 @@
         </div>
 
         <div class="adm-hero-actions">
+            {% if adm_perms.claims %}
             <a href="{{ adm_links.claims_pending }}" class="adm-hero-btn adm-hero-btn--primary">
                 {% ui_icon 'gift' 16 2 %}
                 Verifikasi Klaim{% if adm_pending_claims %} ({{ adm_pending_claims }}){% endif %}
             </a>
+            {% endif %}
+            {% if adm_perms.config %}
             <a href="{{ adm_links.config }}" class="adm-hero-btn adm-hero-btn--ghost">
                 {% ui_icon 'sliders' 16 2 %}
                 Siklus Reset
             </a>
+            {% endif %}
             <a href="/" target="_blank" rel="noopener" class="adm-hero-btn adm-hero-btn--ghost">
                 {% ui_icon 'external_link' 16 2 %}
                 Portal Publik
@@ -132,30 +136,42 @@
                     <h2 class="adm-card-title">Pintasan Cepat</h2>
                 </div>
                 <div class="adm-shortcut-grid">
+                    {% if adm_perms.claims %}
                     <a href="{{ adm_links.claims_pending }}" class="adm-shortcut">
                         {% ui_icon 'check_circle' 17 2 %}
                         <span>Verifikasi Klaim</span>
                     </a>
+                    {% endif %}
+                    {% if adm_perms.seminar_add %}
                     <a href="{{ adm_links.seminar_add }}" class="adm-shortcut">
                         {% ui_icon 'plus_circle' 17 2 %}
                         <span>Buat Seminar</span>
                     </a>
+                    {% endif %}
+                    {% if adm_perms.reward_add %}
                     <a href="{{ adm_links.reward_add }}" class="adm-shortcut">
                         {% ui_icon 'gift' 17 2 %}
                         <span>Tambah Merch</span>
                     </a>
+                    {% endif %}
+                    {% if adm_perms.config %}
                     <a href="{{ adm_links.config }}" class="adm-shortcut">
                         {% ui_icon 'rotate_ccw' 17 2 %}
                         <span>Reset Siklus</span>
                     </a>
+                    {% endif %}
+                    {% if adm_perms.transactions %}
                     <a href="{{ adm_links.transactions }}" class="adm-shortcut">
                         {% ui_icon 'file_text' 17 2 %}
                         <span>Riwayat Poin</span>
                     </a>
+                    {% endif %}
+                    {% if adm_perms.logs %}
                     <a href="{{ adm_links.logs }}" class="adm-shortcut">
                         {% ui_icon 'alert_triangle' 17 2 %}
                         <span>Log Sistem</span>
                     </a>
+                    {% endif %}
                 </div>
             </div>
 

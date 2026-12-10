@@ -6,6 +6,7 @@ from django_cas_ng.backends import CASBackend
 
 from .koha_utils import _get_role_from_category
 from .models import Faculty, Member
+from .rbac import ensure_librarian_admin_group, get_superadmin_usernames
 
 logger = logging.getLogger(__name__)
 UserModel = get_user_model()
@@ -95,8 +96,30 @@ class LibrarianCASBackend(CASBackend):
         allowed, is_librarian, info = self.resolve_koha_patron(user.username, attributes)
 
         if allowed:
-            user.is_staff = is_librarian
-            user.is_superuser = is_librarian
+            superadmin_usernames = get_superadmin_usernames()
+            username_lower = (user.username or '').strip().lower()
+            is_bootstrap_superadmin = username_lower in superadmin_usernames
+            should_assign_librarian_group = False
+
+            if is_bootstrap_superadmin:
+                user.is_staff = True
+                user.is_superuser = True
+            elif is_librarian:
+                # Auto-provision new librarians into 'Admin Perpustakaan' (non-superuser) once;
+                # preserve manual staff/superuser/group edits made by a Superadmin on subsequent logins.
+                has_existing_role = (
+                    user.last_login is not None
+                    or user.is_superuser
+                    or user.groups.exists()
+                    or user.user_permissions.exists()
+                )
+                if not has_existing_role:
+                    user.is_staff = True
+                    user.is_superuser = False
+                    should_assign_librarian_group = True
+            else:
+                user.is_staff = False
+                user.is_superuser = False
 
             if info.get('first_name'):
                 user.first_name = str(info['first_name'])[:150]
@@ -105,6 +128,14 @@ class LibrarianCASBackend(CASBackend):
             user.email = str(info.get('email') or '')[:254]
 
             user.save()
+
+            if should_assign_librarian_group:
+                user.groups.add(ensure_librarian_admin_group())
+            elif not is_librarian and not is_bootstrap_superadmin:
+                if user.groups.exists():
+                    user.groups.clear()
+                if user.user_permissions.exists():
+                    user.user_permissions.clear()
 
             cardnumber = info.get('cardnumber')
             if cardnumber:
@@ -136,6 +167,10 @@ class LibrarianCASBackend(CASBackend):
         user.is_staff = False
         user.is_superuser = False
         user.save()
+        if user.groups.exists():
+            user.groups.clear()
+        if user.user_permissions.exists():
+            user.user_permissions.clear()
 
         if request:
             from django.contrib import messages

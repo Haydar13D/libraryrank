@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+from datetime import date as _date, datetime as _datetime, time as _time
 from django.db import connections
 from django.conf import settings
 from django.core.cache import cache
@@ -56,17 +57,47 @@ def _format_initials(name):
         return name[:2].upper()
     return '??'
 
-def _get_satellite_visits(date_from, date_to_plus_1):
+# Jeda minimum antar Kunjungan (lihat GLOSSARY.md: Kunjungan).
+VISIT_GAP = datetime.timedelta(hours=3)
+
+
+def _naive_local(ts):
+    """Samakan timestamp Koha & satellite (naive, waktu lokal) agar bisa dibandingkan."""
+    if ts is None:
+        return None
+    if isinstance(ts, _datetime):
+        if ts.tzinfo is not None:
+            from django.utils import timezone as dj_tz
+            ts = dj_tz.localtime(ts).replace(tzinfo=None)
+        return ts
+    if isinstance(ts, _date):
+        return _datetime.combine(ts, _time())
+    return None
+
+
+def visit_starts(timestamps, gap=VISIT_GAP):
+    """Waktu mulai tiap Kunjungan: kehadiran baru dihitung jika sudah lewat `gap` sejak Kunjungan terakhir yang dihitung."""
+    starts = []
+    for ts in sorted(t for t in (_naive_local(x) for x in timestamps) if t is not None):
+        if not starts or ts - starts[-1] >= gap:
+            starts.append(ts)
+    return starts
+
+
+def count_visits(timestamps, gap=VISIT_GAP):
+    return len(visit_starts(timestamps, gap))
+
+
+def _get_satellite_scans(date_from, date_to_plus_1):
     """
-    Ambil data kunjungan dari koha_satellite.visitorhistory menggunakan pymysql
+    Ambil semua scan gate (visitorhistory + visitorcorner) dari koha_satellite via pymysql
     (kompatibel dengan MariaDB lama versi 10.1+).
-    Returns: dict {cardnumber: visit_count}
+    Returns: dict {cardnumber: [visittime, ...]}
     Hasil dicache 5 menit karena koneksi ke server eksternal paling lambat.
     """
     import pymysql
 
-    # Cache key berdasarkan tanggal range
-    cache_key = f"sat_visits_{date_from}_{date_to_plus_1}"
+    cache_key = f"sat_scans_{date_from}_{date_to_plus_1}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -82,25 +113,20 @@ def _get_satellite_visits(date_from, date_to_plus_1):
             charset='utf8mb4',
             connect_timeout=5,
         )
+        result = {}
         with conn.cursor() as cursor:
-            cursor.execute("""
-                SELECT cardnumber, SUM(total) as visit_count
-                FROM (
-                    SELECT cardnumber, COUNT(*) as total
-                    FROM visitorhistory
+            for table in ('visitorhistory', 'visitorcorner'):
+                cursor.execute(
+                    f"""
+                    SELECT cardnumber, visittime
+                    FROM {table}
                     WHERE visittime >= %s AND visittime < %s
                       AND cardnumber IS NOT NULL AND cardnumber != ''
-                    GROUP BY cardnumber
-                    UNION ALL
-                    SELECT cardnumber, COUNT(*) as total
-                    FROM visitorcorner
-                    WHERE visittime >= %s AND visittime < %s
-                      AND cardnumber IS NOT NULL AND cardnumber != ''
-                    GROUP BY cardnumber
-                ) as gabungan
-                GROUP BY cardnumber
-            """, [date_from, date_to_plus_1, date_from, date_to_plus_1])
-            result = {str(card).strip().upper(): cnt for card, cnt in cursor.fetchall()}
+                    """,
+                    [date_from, date_to_plus_1],
+                )
+                for card, visittime in cursor.fetchall():
+                    result.setdefault(str(card).strip().upper(), []).append(visittime)
         conn.close()
         cache.set(cache_key, result, 300)  # cache 5 menit
         return result
@@ -137,73 +163,103 @@ def _get_koha_auth_maps():
     except Exception:
         return {}
 
-def _fetch_active_koha_rows(cursor, date_from, date_to_plus_1, satellite_visits):
-    """Fetch only Koha patrons who had visits/borrows in the period via indexed queries."""
-    cursor.execute(
-        """
-        SELECT
-            borrowernumber,
-            COUNT(DISTINCT CASE WHEN type IN ('issue', 'localuse', 'return') THEN DATE(datetime) END) AS visit_count,
-            SUM(CASE WHEN type = 'issue' THEN 1 ELSE 0 END) AS borrow_count
-        FROM statistics
-        WHERE datetime >= %s AND datetime < %s
-          AND type IN ('issue', 'localuse', 'return')
-          AND borrowernumber IS NOT NULL
-        GROUP BY borrowernumber
-        """,
-        [date_from, date_to_plus_1],
-    )
-    stat_map = {}
-    for row in cursor.fetchall():
-        if len(row) >= 3:
-            stat_map[row[0]] = (row[1] or 0, row[2] or 0)
 
-    active_bnums = list(stat_map.keys())
-    sat_cards = [c for c in satellite_visits.keys() if c]
-    if not active_bnums and not sat_cards:
-        return []
+_PATRON_SQL = (
+    "SELECT b.borrowernumber, b.cardnumber, b.firstname, b.surname, b.categorycode, "
+    "b.branchcode, b.dateenrolled, ap.attribute, au.attribute, af.attribute "
+    "FROM borrowers b "
+    "LEFT JOIN borrower_attributes ap ON b.borrowernumber = ap.borrowernumber AND ap.code = 'PRODI' "
+    "LEFT JOIN borrower_attributes au ON b.borrowernumber = au.borrowernumber AND au.code = 'UNIT' "
+    "LEFT JOIN borrower_attributes af ON b.borrowernumber = af.borrowernumber AND af.code = 'FAKULTAS' "
+    "WHERE "
+)
+_CHUNK = 1000
 
-    base_sql = (
-        "SELECT b.borrowernumber, b.cardnumber, b.firstname, b.surname, b.categorycode, "
-        "b.branchcode, b.dateenrolled, ap.attribute, au.attribute, af.attribute "
-        "FROM borrowers b "
-        "LEFT JOIN borrower_attributes ap ON b.borrowernumber = ap.borrowernumber AND ap.code = 'PRODI' "
-        "LEFT JOIN borrower_attributes au ON b.borrowernumber = au.borrowernumber AND au.code = 'UNIT' "
-        "LEFT JOIN borrower_attributes af ON b.borrowernumber = af.borrowernumber AND af.code = 'FAKULTAS' "
-        "WHERE "
-    )
 
-    patron_rows = {}
-    chunk_size = 1000
-    for idx in range(0, len(active_bnums), chunk_size):
-        chunk = active_bnums[idx:idx + chunk_size]
+def _fetch_patrons_in(cursor, column, values):
+    """Ambil baris patron Koha untuk borrowernumber/cardnumber tertentu. Returns {borrowernumber: row}."""
+    patrons = {}
+    values = list(values)
+    for idx in range(0, len(values), _CHUNK):
+        chunk = values[idx:idx + _CHUNK]
         ph = ','.join(['%s'] * len(chunk))
-        cursor.execute(base_sql + f"b.borrowernumber IN ({ph})", chunk)
+        cursor.execute(_PATRON_SQL + f"b.{column} IN ({ph})", chunk)
         for r in cursor.fetchall():
-            patron_rows[r[0]] = r
+            patrons[r[0]] = r
+    return patrons
 
-    seen_cards = {str(r[1]).strip().upper() for r in patron_rows.values() if r[1]}
-    rem_cards = [c for c in sat_cards if c not in seen_cards]
-    for idx in range(0, len(rem_cards), chunk_size):
-        chunk = rem_cards[idx:idx + chunk_size]
-        ph = ','.join(['%s'] * len(chunk))
-        cursor.execute(base_sql + f"b.cardnumber IN ({ph})", chunk)
-        for r in cursor.fetchall():
-            patron_rows[r[0]] = r
+
+def _fetch_circulation_events(cursor, date_from, date_to_plus_1, borrowernumbers=None):
+    """
+    Ambil transaksi sirkulasi dari koha.statistics.
+    Returns: dict {borrowernumber: {'times': [datetime, ...], 'borrows': int}}
+    Peminjaman = type 'issue' (perpanjangan tidak dihitung). Kehadiran = issue/localuse/return.
+    """
+    base = (
+        "SELECT borrowernumber, datetime, type FROM statistics "
+        "WHERE datetime >= %s AND datetime < %s "
+        "AND type IN ('issue', 'localuse', 'return') "
+        "AND borrowernumber IS NOT NULL"
+    )
+    events = {}
+
+    def _collect(rows):
+        for bnum, ts, typ in rows:
+            entry = events.setdefault(bnum, {'times': [], 'borrows': 0})
+            entry['times'].append(ts)
+            if typ == 'issue':
+                entry['borrows'] += 1
+
+    if borrowernumbers is None:
+        cursor.execute(base, [date_from, date_to_plus_1])
+        _collect(cursor.fetchall())
+    else:
+        bnums = list(borrowernumbers)
+        for idx in range(0, len(bnums), _CHUNK):
+            chunk = bnums[idx:idx + _CHUNK]
+            ph = ','.join(['%s'] * len(chunk))
+            cursor.execute(base + f" AND borrowernumber IN ({ph})", [date_from, date_to_plus_1, *chunk])
+            _collect(cursor.fetchall())
+    return events
+
+
+def _fetch_koha_rows(cursor, date_from, date_to_plus_1, satellite_scans, search_q=None, extra_cards=()):
+    """
+    Bangun baris (borrowernumber, card, firstname, surname, category, branch, enrolled,
+    v_cnt, b_cnt, prodi, unit, fakultas) dengan satu aturan hitung untuk semua jalur.
+    Tanpa search_q: hanya patron yang punya aktivitas dalam periode.
+    Dengan search_q: semua patron yang cocok, termasuk yang tanpa aktivitas.
+    extra_cards: kartu yang punya XP lokal (mis. hanya dari Seminar) tanpa aktivitas Koha.
+    """
+    if search_q:
+        qs = f"%{str(search_q).strip()}%"
+        cursor.execute(
+            _PATRON_SQL + "b.firstname LIKE %s OR b.surname LIKE %s OR b.cardnumber LIKE %s",
+            [qs, qs, qs],
+        )
+        patrons = {r[0]: r for r in cursor.fetchall()}
+        circ = _fetch_circulation_events(cursor, date_from, date_to_plus_1, patrons.keys()) if patrons else {}
+    else:
+        circ = _fetch_circulation_events(cursor, date_from, date_to_plus_1)
+        patrons = _fetch_patrons_in(cursor, 'borrowernumber', circ.keys())
+        seen_cards = {str(r[1]).strip().upper() for r in patrons.values() if r[1]}
+        rem_cards = sorted({c for c in (*satellite_scans, *extra_cards) if c and c not in seen_cards})
+        patrons.update(_fetch_patrons_in(cursor, 'cardnumber', rem_cards))
 
     rows = []
-    for bnum, r in patron_rows.items():
-        v_cnt, b_cnt = stat_map.get(bnum, (0, 0))
-        rows.append((r[0], r[1], r[2], r[3], r[4], r[5], r[6], v_cnt, b_cnt, r[7], r[8], r[9]))
+    for bnum, r in patrons.items():
+        card_str = str(r[1]).strip().upper() if r[1] else ''
+        c = circ.get(bnum, {'times': [], 'borrows': 0})
+        v_cnt = count_visits(c['times'] + satellite_scans.get(card_str, []))
+        rows.append((r[0], r[1], r[2], r[3], r[4], r[5], r[6], v_cnt, c['borrows'], r[7], r[8], r[9]))
     return rows
 
 
 def get_live_members(date_from, date_to, search_q=None):
     """
     Executes a direct query to Koha using memory aggregations.
-    Visit data is pulled from BOTH:
-      1. koha_satellite.visitorhistory  (gate scanner — primary)
-      2. koha.statistics                (circulation — secondary/fallback)
+    Kunjungan = gabungan scan gate (koha_satellite visitorhistory + visitorcorner) dan transaksi
+    sirkulasi (koha.statistics), dihitung dengan jeda VISIT_GAP. Peminjaman = statistics type 'issue'.
     Hasil di-cache agar semua worker & endpoint yang memanggil fungsi ini
     dalam satu periode tidak membebani database berulang kali.
     """
@@ -222,52 +278,107 @@ def get_live_members(date_from, date_to, search_q=None):
     start_time = time.time()
     date_to_plus_1 = date_to + datetime.timedelta(days=1)
 
-    # ── Step 1: Ambil data kunjungan dari Satellite (visitorhistory) ───────
-    satellite_visits = _get_satellite_visits(date_from, date_to_plus_1)
+    # ── Step 1: Ambil scan gate dari Satellite ─────────────────────────────
+    satellite_scans = _get_satellite_scans(date_from, date_to_plus_1)
+
+    # XP lokal dari PointTransaction & jumlah Kehadiran Seminar (strictly within [date_from, date_to]).
+    # Periode ditentukan oleh occurred_at (waktu aktivitas), bukan created_at (waktu pencatatan).
+    try:
+        from django.db.models import Sum
+        from .models import SeminarRegistration
+
+        pt_qs = PointTransaction.objects.filter(
+            occurred_at__date__gte=date_from,
+            occurred_at__date__lte=date_to,
+        ).values('cardnumber', 'transaction_type').annotate(total=Sum('amount'))
+        local_earned = {}    # XP Klasemen dari transaksi lokal (penalti mengurangi)
+        local_redeemed = {}  # Penukaran bersih dalam periode
+        local_refunds = {}   # Pengembalian Penukaran dari Periode Dompet lama (hanya menambah Saldo Dompet)
+        seminar_counts = {}
+        for item in pt_qs:
+            cnum = str(item['cardnumber'] or '').strip().upper()
+            if not cnum:
+                continue
+
+            amt = item['total'] or 0
+            ttype = item['transaction_type']
+            local_earned.setdefault(cnum, 0)
+            local_redeemed.setdefault(cnum, 0)
+
+            if ttype == 'redeem':
+                # Negative deductions add positive spent; positive refunds subtract spent
+                local_redeemed[cnum] += -amt
+            elif ttype == 'refund':
+                local_refunds[cnum] = local_refunds.get(cnum, 0) + max(0, amt)
+            else:
+                # Positif = XP masuk; negatif = penalti, mengurangi XP Klasemen & Saldo Dompet
+                local_earned[cnum] += amt
+
+        for cnum in local_redeemed:
+            local_redeemed[cnum] = max(0, local_redeemed[cnum])
+
+        # Kehadiran Seminar dihitung sekali per Seminar (bukan per judul), dalam Musim tanggal Seminar.
+        counted_seminars = set()
+        titles_with_registration = set()
+        att_regs = (
+            SeminarRegistration.objects
+            .filter(
+                status='attended',
+                seminar__date__date__gte=date_from,
+                seminar__date__date__lte=date_to,
+            )
+            .values_list('member_id', 'seminar_id', 'seminar__title')
+        )
+        for mid_raw, sem_id, sem_title in att_regs:
+            cnum = str(mid_raw or '').strip().upper()
+            if not cnum or not sem_id:
+                continue
+            titles_with_registration.add((cnum, str(sem_title or '').strip().lower()))
+            key = (cnum, f'#{sem_id}')
+            if key not in counted_seminars:
+                counted_seminars.add(key)
+                seminar_counts[cnum] = seminar_counts.get(cnum, 0) + 1
+
+        # Cadangan untuk transaksi seminar lama/manual yang tidak terhubung ke SeminarRegistration:
+        # dibedakan per judul. Pendaftaran dan transaksi 0 XP tidak dihitung.
+        sem_txs = (
+            PointTransaction.objects
+            .filter(
+                transaction_type='seminar',
+                amount__gt=0,
+                occurred_at__date__gte=date_from,
+                occurred_at__date__lte=date_to,
+            )
+            .exclude(description__startswith='Pendaftaran Seminar')
+            .values_list('cardnumber', 'description', 'id')
+        )
+        for mid_raw, desc, tx_id in sem_txs:
+            cnum = str(mid_raw or '').strip().upper()
+            if not cnum:
+                continue
+            raw_desc = str(desc or '').strip()
+            event_name = raw_desc
+            for prefix in ('Kehadiran Seminar (Admin):', 'Kehadiran Seminar:', 'Peserta Seminar:'):
+                if raw_desc.startswith(prefix):
+                    event_name = raw_desc[len(prefix):].strip()
+                    break
+            title_key = (cnum, event_name.lower())
+            if event_name and title_key in titles_with_registration:
+                continue
+            key = (cnum, f'title:{event_name.lower()}' if event_name else f'tx#{tx_id}')
+            if key not in counted_seminars:
+                counted_seminars.add(key)
+                seminar_counts[cnum] = seminar_counts.get(cnum, 0) + 1
+    except Exception:
+        local_earned = {}
+        local_redeemed = {}
+        local_refunds = {}
+        seminar_counts = {}
 
     # ── Step 2: Ambil data dari Koha ──────────────────────────────────────
     with connections['koha'].cursor() as cursor:
-        if search_q:
-            q_clean = str(search_q).strip()
-            params = [date_from, date_to_plus_1, date_from, date_to_plus_1, date_from, date_to_plus_1]
-            sql = """
-            SELECT
-                b.borrowernumber, b.cardnumber, b.firstname, b.surname, b.categorycode, b.branchcode, b.dateenrolled,
-                IFNULL(v.visit_count, 0) as visit_count,
-                IFNULL(i.issue_count, 0) + IFNULL(oi.old_issue_count, 0) as borrow_count,
-                ap.attribute as prodi_attr,
-                au.attribute as unit_attr,
-                af.attribute as fak_attr
-            FROM borrowers b
-            LEFT JOIN borrower_attributes ap ON b.borrowernumber = ap.borrowernumber AND ap.code = 'PRODI'
-            LEFT JOIN borrower_attributes au ON b.borrowernumber = au.borrowernumber AND au.code = 'UNIT'
-            LEFT JOIN borrower_attributes af ON b.borrowernumber = af.borrowernumber AND af.code = 'FAKULTAS'
-            LEFT JOIN (
-                SELECT borrowernumber, COUNT(DISTINCT DATE(datetime)) as visit_count 
-                FROM statistics 
-                WHERE datetime >= %s AND datetime < %s AND type IN ('issue', 'localuse', 'return') 
-                GROUP BY borrowernumber
-            ) v ON b.borrowernumber = v.borrowernumber
-            LEFT JOIN (
-                SELECT borrowernumber, COUNT(*) as issue_count 
-                FROM issues 
-                WHERE issuedate >= %s AND issuedate < %s 
-                GROUP BY borrowernumber
-            ) i ON b.borrowernumber = i.borrowernumber
-            LEFT JOIN (
-                SELECT borrowernumber, COUNT(*) as old_issue_count 
-                FROM old_issues 
-                WHERE issuedate >= %s AND issuedate < %s 
-                GROUP BY borrowernumber
-            ) oi ON b.borrowernumber = oi.borrowernumber
-            WHERE b.firstname LIKE %s OR b.surname LIKE %s OR b.cardnumber LIKE %s
-            """
-            qs = f"%{q_clean}%"
-            params.extend([qs, qs, qs])
-            cursor.execute(sql, params)
-            rows = cursor.fetchall()
-        else:
-            rows = _fetch_active_koha_rows(cursor, date_from, date_to_plus_1, satellite_visits)
+        xp_cards = [c for c, amt in local_earned.items() if amt > 0]
+        rows = _fetch_koha_rows(cursor, date_from, date_to_plus_1, satellite_scans, search_q, xp_cards)
 
     duration = round((time.time() - start_time) * 1000, 2)
     
@@ -306,106 +417,11 @@ def get_live_members(date_from, date_to, search_q=None):
     except Exception:
         tiers = []
         
-    # Manual Points from Transactions & Accurate Attended Seminar Count (strictly within [date_from, date_to])
-    try:
-        from django.db.models import Sum, Q
-        from django.utils import timezone as dj_tz
-        from .models import SeminarRegistration
-
-        pt_qs = PointTransaction.objects.filter(
-            created_at__date__gte=date_from,
-            created_at__date__lte=date_to,
-        ).values('cardnumber', 'transaction_type').annotate(total=Sum('amount'))
-        local_earned = {}
-        local_redeemed = {}
-        seminar_counts = {}
-        for item in pt_qs:
-            cnum = str(item['cardnumber'] or '').strip().upper()
-            if not cnum:
-                continue
-
-            amt = item['total'] or 0
-            ttype = item['transaction_type']
-
-            if cnum not in local_earned:
-                local_earned[cnum] = 0
-            if cnum not in local_redeemed:
-                local_redeemed[cnum] = 0
-
-            if ttype == 'redeem':
-                # Negative deductions add positive spent; positive refunds subtract spent
-                local_redeemed[cnum] += -amt
-            elif amt < 0:
-                local_redeemed[cnum] += abs(amt)
-            elif amt > 0:
-                local_earned[cnum] += amt
-
-        for cnum in local_redeemed:
-            local_redeemed[cnum] = max(0, local_redeemed[cnum])
-
-        # Count distinct attended seminars from SeminarRegistration first
-        seen_seminars = set()
-        att_regs = (
-            SeminarRegistration.objects
-            .filter(status='attended')
-            .filter(
-                Q(attended_at__date__gte=date_from, attended_at__date__lte=date_to)
-                | Q(attended_at__isnull=True, registered_at__date__gte=date_from, registered_at__date__lte=date_to)
-            )
-            .select_related('seminar')
-            .values_list('member_id', 'seminar_id', 'seminar__title')
-        )
-        for mid_raw, sem_id, sem_title in att_regs:
-            cnum = str(mid_raw or '').strip().upper()
-            if not cnum or not sem_id:
-                continue
-            key = (cnum, str(sem_title or '').strip().lower() or f'#{sem_id}')
-            if key not in seen_seminars:
-                seen_seminars.add(key)
-                seminar_counts[cnum] = seminar_counts.get(cnum, 0) + 1
-
-        # Add standalone seminar PointTransactions (manual upload without Seminar FK or custom scripts),
-        # excluding registration entries and 0-XP no-ops.
-        sem_txs = (
-            PointTransaction.objects
-            .filter(
-                transaction_type='seminar',
-                amount__gt=0,
-                created_at__date__gte=date_from,
-                created_at__date__lte=date_to,
-            )
-            .exclude(description__startswith='Pendaftaran Seminar')
-            .values_list('cardnumber', 'description', 'id')
-        )
-        for mid_raw, desc, tx_id in sem_txs:
-            cnum = str(mid_raw or '').strip().upper()
-            if not cnum:
-                continue
-            raw_desc = str(desc or '').strip()
-            event_name = raw_desc
-            for prefix in ('Kehadiran Seminar (Admin):', 'Kehadiran Seminar:', 'Peserta Seminar:'):
-                if raw_desc.startswith(prefix):
-                    event_name = raw_desc[len(prefix):].strip()
-                    break
-            key = (cnum, event_name.lower() or f'tx#{tx_id}')
-            if key not in seen_seminars:
-                seen_seminars.add(key)
-                seminar_counts[cnum] = seminar_counts.get(cnum, 0) + 1
-    except Exception:
-        local_earned = {}
-        local_redeemed = {}
-        seminar_counts = {}
-
     for row in rows:
         borrowernumber, card, fname, sname, cat, branch, enrolled, v_cnt, b_cnt, prodi_attr, unit_attr, fak_attr = row
         v_cnt = v_cnt or 0
         b_cnt = b_cnt or 0
-
-        # Kunjungan fisik: Ambil dari Gate Scanner (visitorhistory) sebagai sumber utama
-        # Fallback ke transaksi sirkulasi (distinct hari) jika tidak ada data gate scan
         card_str = str(card).strip().upper() if card else ''
-        sat_v_cnt = satellite_visits.get(card_str, 0)
-        v_cnt = sat_v_cnt if sat_v_cnt > 0 else v_cnt
 
         full_name = f"{(fname or '').strip()} {(sname or '').strip()}".strip() or str(card)
         role = _get_role_from_category(cat)
@@ -467,9 +483,9 @@ def get_live_members(date_from, date_to, search_q=None):
         earned_pt = local_earned.get(card_str, 0)
         redeemed_pt = local_redeemed.get(card_str, 0)
 
-        # Model B1: Gross XP (Klasemen) vs Available XP (Saldo Belanja Siap Ditukar)
-        total_p = visit_points + borrow_points + earned_pt
-        available_p = max(0, total_p - redeemed_pt)
+        # XP Klasemen vs Saldo Dompet (lihat GLOSSARY.md)
+        total_p = max(0, visit_points + borrow_points + earned_pt)
+        available_p = max(0, total_p - redeemed_pt + local_refunds.get(card_str, 0))
 
         # Only include active people with > 0 XP in the selected period (unless explicitly searching)
         if total_p <= 0 and not search_q:
@@ -545,16 +561,19 @@ def get_live_members(date_from, date_to, search_q=None):
             q_lower = (search_q or '').strip().lower()
             for lm in Member.objects.select_related('faculty').filter(member_id__in=extra_cards):
                 c_up = (lm.member_id or '').strip().upper()
-                if not c_up or c_up in seen_cards or c_up in excluded_cards:
+                if not c_up or c_up in seen_cards:
                     continue
-                if exclude_librarians and lm.role == 'staff' and 'PERPUSTAKAAN' in (lm.department or '').upper():
-                    continue
+                if not search_q:
+                    if c_up in excluded_cards_set:
+                        continue
+                    if not show_librarians and lm.role == 'staff' and 'PERPUSTAKAAN' in (lm.department or '').upper():
+                        continue
                 if q_lower and q_lower not in (lm.name or '').lower() and q_lower not in c_up.lower():
                     continue
                 earned_pt = local_earned.get(c_up, 0)
                 redeemed_pt = local_redeemed.get(c_up, 0)
-                total_p = earned_pt
-                available_p = max(0, total_p - redeemed_pt)
+                total_p = max(0, earned_pt)
+                available_p = max(0, total_p - redeemed_pt + local_refunds.get(c_up, 0))
                 if total_p <= 0 and not search_q:
                     continue
                 fac_name = lm.faculty.name if lm.faculty else (lm.department or '')
@@ -795,94 +814,35 @@ def get_live_books_stats(date_from, date_to):
 
 def get_live_daily_visits(date_from, date_to, live_members, is_filtered=False):
     """
-    Calculate daily visits (Monday to Sunday) using real data from:
-      1. koha_satellite.visitorhistory (primary gate scan logs)
-      2. koha.statistics (fallback circulation logs)
-    Returns a list of 7 integers representing visits from Senin (Index 0) to Minggu (Index 6).
+    Jumlah Kunjungan per hari dalam seminggu (index 0=Senin ... 6=Minggu) untuk Pemustaka di live_members,
+    memakai aturan Kunjungan yang sama dengan Klasemen (gate + corner + sirkulasi, jeda VISIT_GAP).
+    Tanpa filter, totalnya sama dengan jumlah v_cnt di Klasemen.
     """
-    import pymysql
-    date_to_plus_1 = date_to + datetime.timedelta(days=1)
-    
-    daily_counts = [0] * 7 # Index 0=Senin, ..., 6=Minggu
-    
-    if not live_members and is_filtered:
+    daily_counts = [0] * 7
+    if not live_members:
         return daily_counts
-        
-    # Koha statistics query
-    koha_sql = """
-        SELECT DAYOFWEEK(datetime) as dow, COUNT(*) as cnt
-        FROM statistics
-        WHERE datetime >= %s AND datetime < %s
-          AND type IN ('issue', 'localuse', 'return')
-    """
-    koha_params = [date_from, date_to_plus_1]
-    
-    # Satellite visitorhistory query
-    sat_sql = """
-        SELECT DAYOFWEEK(visittime) as dow, COUNT(*) as cnt
-        FROM visitorhistory
-        WHERE visittime >= %s AND visittime < %s
-    """
-    sat_params = [date_from, date_to_plus_1]
-    
-    # If filtered by search query and the list is not too large
-    if is_filtered and len(live_members) < 2000:
+
+    date_to_plus_1 = date_to + datetime.timedelta(days=1)
+    satellite_scans = _get_satellite_scans(date_from, date_to_plus_1)
+
+    circ = {}
+    try:
         bnums = [m['borrowernumber'] for m in live_members if m.get('borrowernumber')]
-        cards = [m['id'] for m in live_members if m.get('id')]
-        
-        if bnums:
-            koha_sql += " AND borrowernumber IN ({})".format(",".join(["%s"] * len(bnums)))
-            koha_params.extend(bnums)
-        else:
-            koha_sql += " AND 1=0"
-            
-        if cards:
-            sat_sql += " AND cardnumber IN ({})".format(",".join(["%s"] * len(cards)))
-            sat_params.extend(cards)
-        else:
-            sat_sql += " AND 1=0"
-            
-    koha_sql += " GROUP BY dow"
-    sat_sql += " GROUP BY dow"
-    
-    # Run Koha query
-    koha_result = {}
-    try:
         with connections['koha'].cursor() as cursor:
-            cursor.execute(koha_sql, koha_params)
-            koha_result = {row[0]: row[1] for row in cursor.fetchall()}
+            circ = _fetch_circulation_events(
+                cursor, date_from, date_to_plus_1, bnums if is_filtered else None
+            )
     except Exception:
         pass
-        
-    # Run Satellite query
-    sat_result = {}
-    try:
-        db = settings.DATABASES.get('satellite', {})
-        conn = pymysql.connect(
-            host=db.get('HOST', '10.12.0.7'),
-            user=db.get('USER', 'pilot_satellite'),
-            password=db.get('PASSWORD', ''),
-            database=db.get('NAME', 'koha_satellite'),
-            port=int(db.get('PORT', 3306)),
-            charset='utf8mb4',
-            connect_timeout=5,
-        )
-        with conn.cursor() as cursor:
-            cursor.execute(sat_sql, sat_params)
-            sat_result = {row[0]: row[1] for row in cursor.fetchall()}
-        conn.close()
-    except Exception:
-        pass
-        
-    # Combine results: take the max of gate scans or statistics for each day of the week
-    for dow in range(1, 8):
-        k_val = koha_result.get(dow, 0)
-        s_val = sat_result.get(dow, 0)
-        max_val = max(k_val, s_val)
-        
-        idx = (dow - 2) % 7
-        daily_counts[idx] = max_val
-        
+
+    for m in live_members:
+        if not m.get('borrowernumber'):
+            continue  # anggota lokal tanpa data Koha: Kunjungan-nya juga tidak dihitung di Klasemen
+        card = str(m.get('id') or '').strip().upper()
+        times = list(satellite_scans.get(card, []))
+        times += circ.get(m.get('borrowernumber'), {}).get('times', [])
+        for ts in visit_starts(times):
+            daily_counts[ts.weekday()] += 1
     return daily_counts
 
 def get_patron_category(cardnumber):

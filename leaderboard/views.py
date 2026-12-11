@@ -37,6 +37,12 @@ def _parse_request_data(request):
 def _safe_str(val):
     return val.strip() if isinstance(val, str) else ''
 
+def clamp_to_season(date_from, date_to):
+    """Filter tanggal apa pun tidak boleh mundur melewati awal Musim berjalan: setelah reset, semua mulai dari nol."""
+    season_start = LeaderboardConfig.get_active_reset_date()
+    return max(date_from, season_start), date_to
+
+
 def get_date_range(request):
     today = date.today()
     first = LeaderboardConfig.get_active_reset_date()
@@ -45,7 +51,7 @@ def get_date_range(request):
         date_to   = date.fromisoformat(request.GET.get('date_to',   today.isoformat()))
     except ValueError:
         date_from, date_to = first, today
-    return date_from, date_to
+    return clamp_to_season(date_from, date_to)
 
 def api_admin_badges(request):
     if not request.user.is_staff:
@@ -372,8 +378,7 @@ def api_pemustaka_teraktif(request):
     if 'year' in request.GET:
         try:
             year = int(request.GET['year'])
-            date_from = date(year, 1, 1)
-            date_to = date(year, 12, 31)
+            date_from, date_to = clamp_to_season(date(year, 1, 1), date(year, 12, 31))
         except ValueError:
             pass
 
@@ -1390,7 +1395,8 @@ def api_claim_seminar_attendance(request):
                     cardnumber=member_id,
                     amount=seminar.points_attend,
                     transaction_type='seminar',
-                    description=f"Kehadiran Seminar: {seminar.title}"
+                    description=f"Kehadiran Seminar: {seminar.title}",
+                    occurred_at=seminar.date or timezone.now(),
                 )
 
         # Generate PDF sertifikat (pengiriman email dilakukan manual oleh admin di tabel Seminar)

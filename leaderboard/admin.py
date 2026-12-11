@@ -895,10 +895,15 @@ class RedemptionClaimAdmin(ModelAdmin):
                     # Kembalikan saldo poin belanja sesuai nominal saat klaim dibuat (0 untuk hadiah gratis)
                     refund_amount = obj.points_spent if obj.points_spent is not None else obj.reward.points_cost
                     if refund_amount > 0:
+                        # Klaim dari Periode Dompet lama: potongannya sudah tidak ada di periode berjalan,
+                        # jadi pengembaliannya dicatat sebagai 'refund' agar menambah Saldo Dompet saat ini.
+                        wallet_from = LeaderboardConfig.get_active_wallet_reset_date()
+                        claim_day = timezone.localtime(obj.created_at).date() if obj.created_at else None
+                        refund_type = 'refund' if claim_day and claim_day < wallet_from else 'redeem'
                         PointTransaction.objects.create(
                             cardnumber=obj.member.member_id.strip().upper(),
                             amount=refund_amount,
-                            transaction_type='redeem',
+                            transaction_type=refund_type,
                             description=f"Refund Klaim Ditolak ({obj.code}): {obj.reward.name}",
                         )
                     rejected_code = obj.code
@@ -2073,7 +2078,8 @@ class SeminarRegistrationAdmin(ModelAdmin):
                         cardnumber=reg.member_id.strip().upper(),
                         amount=reg.seminar.points_attend,
                         transaction_type='seminar',
-                        description=f"Kehadiran Seminar (Admin): {reg.seminar.title}"
+                        description=f"Kehadiran Seminar (Admin): {reg.seminar.title}",
+                        occurred_at=reg.seminar.date or timezone.now(),
                     )
 
             if reg.seminar.cert_template:

@@ -2,7 +2,7 @@ import json
 import re
 import tempfile
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta as real_timedelta
+from datetime import date, datetime, time as dt_time, timedelta as real_timedelta
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
@@ -71,11 +71,13 @@ class RedeemFlowTests(TestCase):
         cursor._rows = []
 
         def execute_side_effect(sql, params=None):
-            if 'FROM borrowers' in sql and 'GROUP BY' in sql and params:
+            if 'FROM borrowers' in sql:
+                cursor._rows = [(1, card, 'Ayu', '', 'STD1', 'CS', None, None, None, None)]
+            elif 'FROM statistics' in sql and params:
                 d_from = params[0]
-                borrow_cnt = borrows_by_from.get(d_from, 0)
                 cursor._rows = [
-                    (1, card, 'Ayu', '', 'STD1', 'CS', None, 0, borrow_cnt, None, None, None)
+                    (1, datetime.combine(d_from + real_timedelta(days=i), dt_time(10)), 'issue')
+                    for i in range(borrows_by_from.get(d_from, 0))
                 ]
             else:
                 cursor._rows = []
@@ -90,8 +92,11 @@ class RedeemFlowTests(TestCase):
 
         with patch('leaderboard.koha_utils.connections', {'koha': mock_conn}):
             with patch(
-                'leaderboard.koha_utils._get_satellite_visits',
-                side_effect=lambda df, dt: visits_by_from.get(df, {}),
+                'leaderboard.koha_utils._get_satellite_scans',
+                side_effect=lambda df, dt: {
+                    c: [datetime.combine(df + real_timedelta(days=i), dt_time(9)) for i in range(n)]
+                    for c, n in visits_by_from.get(df, {}).items()
+                },
             ):
                 yield
 
@@ -253,14 +258,14 @@ class RedeemFlowTests(TestCase):
             cardnumber='L200220001', amount=100, transaction_type='seminar', description='Before wallet reset'
         )
         PointTransaction.objects.filter(pk=tx_old.pk).update(
-            created_at=timezone.make_aware(datetime(2026, 11, 5, 10, 0))
+            created_at=timezone.make_aware(datetime(2026, 11, 5, 10, 0)), occurred_at=timezone.make_aware(datetime(2026, 11, 5, 10, 0))
         )
         # 10 XP on Nov 20 (AFTER wallet Nov 15)
         tx_new = PointTransaction.objects.create(
             cardnumber='L200220001', amount=10, transaction_type='seminar', description='After wallet reset'
         )
         PointTransaction.objects.filter(pk=tx_new.pk).update(
-            created_at=timezone.make_aware(datetime(2026, 11, 20, 10, 0))
+            created_at=timezone.make_aware(datetime(2026, 11, 20, 10, 0)), occurred_at=timezone.make_aware(datetime(2026, 11, 20, 10, 0))
         )
 
         koha_conn, _ = _mock_koha_single_row(('',))
@@ -453,7 +458,7 @@ class RedeemFlowTests(TestCase):
             cardnumber='L200220030', amount=100, transaction_type='seminar', description='Earned 100'
         )
         PointTransaction.objects.filter(pk=tx.pk).update(
-            created_at=timezone.make_aware(datetime(2026, 11, 20, 10, 0))
+            created_at=timezone.make_aware(datetime(2026, 11, 20, 10, 0)), occurred_at=timezone.make_aware(datetime(2026, 11, 20, 10, 0))
         )
         self.client.force_login(user)
 
@@ -617,6 +622,24 @@ class AdminClaimAndConfigTests(TestCase):
         self.assertEqual(refund_tx.amount, 50)
         self.assertEqual(refund_tx.cardnumber, member.member_id)
         self.assertIsNone(cache.get('admin_reject_cache_key'))
+
+    def test_reject_claim_from_previous_wallet_period_refunds_into_current_wallet(self):
+        member = Member.objects.create(member_id='L200220103', name='Citra')
+        reward = Reward.objects.create(name='Mug', description='x', points_cost=40, stock=1)
+        claim = RedemptionClaim.objects.create(
+            code='UMS-REDEEM-REJ002', member=member, reward=reward, points_spent=40, status='pending',
+        )
+        # Klaim dibuat sebelum Periode Dompet berjalan (2026-08-01 di setUp)
+        RedemptionClaim.objects.filter(pk=claim.pk).update(
+            created_at=timezone.make_aware(datetime(2026, 7, 30, 10, 0))
+        )
+
+        resp = self.client.post(reverse('admin:reject_redemption_claim', args=[claim.id]))
+
+        self.assertEqual(resp.status_code, 302)
+        refund = PointTransaction.objects.get(cardnumber=member.member_id)
+        self.assertEqual(refund.transaction_type, 'refund')
+        self.assertEqual(refund.amount, 40)
 
     def test_mark_as_claimed_bulk_action_ignores_rejected_claims(self):
         member = Member.objects.create(member_id='L200220103', name='Nadia')
@@ -1643,12 +1666,11 @@ class SeminarClaimCodeTests(TestCase):
         koha_cursor._rows = []
 
         def _koha_exec(sql, params=None):
-            if 'FROM borrowers' in sql and 'GROUP BY' not in sql and 'visit_count' not in sql:
+            if 'FROM borrowers' in sql:
                 koha_cursor._rows = [(10, 'L200230555', 'Nadia', 'Putri', 'STD1', 'CS', None, None, None, None)]
-            elif 'FROM borrowers' in sql:
-                koha_cursor._rows = [(10, 'L200230555', 'Nadia', 'Putri', 'STD1', 'CS', None, 2, 1, None, None, None)]
             elif 'FROM statistics' in sql:
-                koha_cursor._rows = [(10, 2, 1)]
+                yesterday = datetime.combine(date.today() - real_timedelta(days=1), dt_time(9))
+                koha_cursor._rows = [(10, yesterday, 'issue'), (10, yesterday - real_timedelta(days=1), 'localuse')]
             else:
                 koha_cursor._rows = []
 
@@ -1658,7 +1680,7 @@ class SeminarClaimCodeTests(TestCase):
         koha_conn.cursor.return_value.__enter__.return_value = koha_cursor
 
         with patch('leaderboard.koha_utils.connections', {'koha': koha_conn}), \
-             patch('leaderboard.koha_utils._get_satellite_visits', return_value={}), \
+             patch('leaderboard.koha_utils._get_satellite_scans', return_value={}), \
              patch('leaderboard.koha_utils.get_live_daily_visits', return_value=[1, 2, 3, 4, 5, 0, 0]):
             ov_resp = self.client.get('/api/overview/?include_kiosk=1')
             self.assertEqual(ov_resp.status_code, 200)
@@ -2514,7 +2536,7 @@ class SecurityAndIntegrityRegressionTests(TestCase):
 
         def _exec(sql, params=None):
             if 'FROM borrowers' in sql:
-                cur._rows = [(1, 'L200239993', 'Dani', 'Pratama', 'S', 'FTI', None, 3, 1, 'TI', '', 'FTI')]
+                cur._rows = [(1, 'L200239993', 'Dani', 'Pratama', 'S', 'FTI', None, 'TI', '', 'FTI')]
             else:
                 cur._rows = []
 
@@ -2523,7 +2545,7 @@ class SecurityAndIntegrityRegressionTests(TestCase):
         koha_conn.cursor.return_value.__enter__.return_value = cur
 
         with patch('leaderboard.koha_utils.connections', {'koha': koha_conn}), \
-             patch('leaderboard.koha_utils._get_satellite_visits', return_value={}):
+             patch('leaderboard.koha_utils._get_satellite_scans', return_value={}):
             cache.clear()
             members = get_live_members(timezone.localdate() - real_timedelta(days=7), timezone.localdate(), search_q='L200239993')
 

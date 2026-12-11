@@ -126,9 +126,9 @@ class LevelTier(models.Model):
 
 class BadgeRule(models.Model):
     CRITERIA_CHOICES = [
-        ('visits_week', 'Kunjungan 7 Hari Terakhir'),
+        ('visits_week', 'Kunjungan dalam Musim Ini'),
         ('visits_month_top10', 'Top 10 Kunjungan Bulan Ini'),
-        ('borrows_semester', 'Peminjaman 6 Bulan Terakhir'),
+        ('borrows_semester', 'Peminjaman dalam Musim Ini'),
         ('custom', 'Kustom / Manual'),
     ]
     id_code = models.CharField(max_length=50, unique=True, verbose_name="Kode ID")
@@ -288,15 +288,14 @@ class Member(models.Model):
         """Dynamic badge calculation based on visits and borrows."""
         result = []
         now = timezone.now()
+        season_start = LeaderboardConfig.get_active_reset_date()
         for rule in BadgeRule.objects.all():
             earned = False
             if rule.criteria_type == 'visits_week':
-                week_ago = now - timedelta(days=7)
-                if self.visits.filter(visited_at__gte=week_ago).count() >= rule.min_value:
+                if self.visits.filter(visited_at__date__gte=season_start).count() >= rule.min_value:
                     earned = True
             elif rule.criteria_type == 'borrows_semester':
-                semester_ago = now - timedelta(days=180)
-                if self.borrow_records.filter(borrowed_at__gte=semester_ago).count() >= rule.min_value:
+                if self.borrow_records.filter(borrowed_at__date__gte=season_start).count() >= rule.min_value:
                     earned = True
             elif rule.criteria_type == 'visits_month_top10':
                 start_of_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -360,6 +359,7 @@ class Member(models.Model):
 # ==========================================
 
 class Visit(models.Model):
+    """Usang (ADR-0001): Klasemen menghitung Kunjungan live dari Koha, bukan dari tabel ini."""
     member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='visits')
     visited_at = models.DateTimeField(default=timezone.now)
     purpose = models.CharField(max_length=200, blank=True)
@@ -381,6 +381,7 @@ class Visit(models.Model):
 
 
 class BorrowRecord(models.Model):
+    """Usang (ADR-0001): Klasemen menghitung Peminjaman live dari Koha, bukan dari tabel ini."""
     STATUS_CHOICES = [
         ('borrowed', 'Borrowed'),
         ('returned', 'Returned'),
@@ -413,19 +414,31 @@ class BorrowRecord(models.Model):
         super().save(*args, **kwargs)
 
 
+def point_occurred_now():
+    """Default occurred_at; resolves timezone.now at call time."""
+    return timezone.now()
+
+
 class PointTransaction(models.Model):
     TYPE_CHOICES = [
         ('event', 'Partisipasi Kegiatan'),
         ('seminar', 'Kehadiran Seminar'),
         ('redeem', 'Penukaran Hadiah'),
+        ('refund', 'Pengembalian Penukaran (Periode Dompet Lama)'),
         ('manual', 'Penyesuaian Manual'),
         ('other', 'Integrasi API Eksternal'),
     ]
     cardnumber = models.CharField(max_length=50, db_index=True, verbose_name="NIM / Cardnumber")
-    amount = models.IntegerField(verbose_name="Jumlah Poin", help_text="Format: + untuk masuk, - untuk penukaran")
+    amount = models.IntegerField(verbose_name="Jumlah Poin", help_text="Format: + untuk masuk, - untuk penukaran atau penalti")
     transaction_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='manual', verbose_name="Tipe Transaksi")
     description = models.CharField(max_length=250, db_index=True, verbose_name="Deskripsi")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Waktu Dibuat")
+    occurred_at = models.DateTimeField(
+        default=point_occurred_now,
+        db_index=True,
+        verbose_name="Waktu Aktivitas",
+        help_text="Menentukan Musim dan Periode Dompet tempat XP ini dihitung (mis. tanggal Seminar), bukan waktu pencatatan.",
+    )
     
     class Meta:
         ordering = ['-created_at']
@@ -957,7 +970,8 @@ class SeminarUpload(models.Model):
                                     cardnumber=cardnumber,
                                     amount=points,
                                     transaction_type='seminar',
-                                    description=f"Peserta Seminar: {event_title}"
+                                    description=f"Peserta Seminar: {event_title}",
+                                    occurred_at=self.seminar.date or now,
                                 ))
 
                             if self.seminar.cert_template and not reg.certificate_pdf:
@@ -1121,17 +1135,17 @@ class LeaderboardConfig(models.Model):
     reset_mode = models.CharField(max_length=20, choices=RESET_MODE_CHOICES, default='auto_semester', help_text="Pilih sistem kapan poin & klasemen akan di-reset menjadi 0.")
     semester_1_month = models.IntegerField(
         choices=MONTH_CHOICES,
-        default=1,
+        default=2,
         verbose_name="Bulan Awal Semester 1",
-        help_text="Bulan dimulainya semester pertama dalam setahun pada mode Otomatis Semester (misal: Januari atau Februari)."
+        help_text="Bulan dimulainya Musim Semester Genap pada mode Otomatis Semester (UMS: Februari)."
     )
     semester_2_month = models.IntegerField(
         choices=MONTH_CHOICES,
-        default=7,
+        default=9,
         verbose_name="Bulan Awal Semester 2",
-        help_text="Bulan dimulainya semester kedua dalam setahun pada mode Otomatis Semester (misal: Juli atau Agustus)."
+        help_text="Bulan dimulainya Musim Semester Gasal pada mode Otomatis Semester (UMS: September). Agustus ikut Musim Genap."
     )
-    yearly_reset_month = models.IntegerField(choices=MONTH_CHOICES, default=8, help_text="Jika memilih 'Otomatis Tahunan', pada tanggal 1 bulan apa reset dilakukan? (Default: Agustus)")
+    yearly_reset_month = models.IntegerField(choices=MONTH_CHOICES, default=9, help_text="Jika memilih 'Otomatis Tahunan', pada tanggal 1 bulan apa reset dilakukan? (Default: September, awal tahun akademik)")
     manual_reset_date = models.DateField(null=True, blank=True, help_text="Jika memilih 'Manual', masukkan tanggal mulainya musim ini. Semua poin sebelum tanggal ini akan diabaikan.")
 
     wallet_reset_mode = models.CharField(
@@ -1142,8 +1156,8 @@ class LeaderboardConfig(models.Model):
     )
     wallet_yearly_reset_month = models.IntegerField(
         choices=MONTH_CHOICES,
-        default=8,
-        help_text="Jika memilih 'Otomatis Tahunan', pada tanggal 1 bulan apa saldo dompet di-reset? (Default: Agustus)"
+        default=9,
+        help_text="Jika memilih 'Otomatis Tahunan', pada tanggal 1 bulan apa saldo dompet di-reset? (Default: September, awal tahun akademik)"
     )
     wallet_manual_reset_date = models.DateField(
         null=True,
@@ -1188,7 +1202,7 @@ class LeaderboardConfig(models.Model):
         super().clean()
         if self.semester_1_month and self.semester_2_month and self.semester_1_month == self.semester_2_month:
             raise ValidationError({
-                'semester_2_month': 'Bulan Awal Semester Genap harus berbeda dari Semester Gasal.'
+                'semester_2_month': 'Bulan Awal Semester Gasal harus berbeda dari Semester Genap.'
             })
 
     def get_excluded_cardnumbers_set(self):
@@ -1208,10 +1222,10 @@ class LeaderboardConfig(models.Model):
         return config
 
     @staticmethod
-    def _scheduled_reset_date(today, mode, yearly_month, semester_1_month=1, semester_2_month=7):
+    def _scheduled_reset_date(today, mode, yearly_month, semester_1_month=2, semester_2_month=9):
         """Compute scheduled period start date for auto_semester / auto_yearly modes."""
         if mode == 'auto_semester':
-            m1, m2 = sorted([semester_1_month or 1, semester_2_month or 7])
+            m1, m2 = sorted([semester_1_month or 2, semester_2_month or 9])
             if today.month >= m2:
                 return date(today.year, m2, 1)
             if today.month >= m1:
@@ -1230,7 +1244,7 @@ class LeaderboardConfig(models.Model):
         today = date.today()
 
         if not config:
-            return cls._scheduled_reset_date(today, 'auto_semester', 8)
+            return cls._scheduled_reset_date(today, 'auto_semester', 9)
 
         if config.reset_mode == 'manual':
             return config.manual_reset_date or today.replace(year=2000, month=1, day=1)
@@ -1252,7 +1266,7 @@ class LeaderboardConfig(models.Model):
         default_floor = date(2026, 8, 1)
 
         if not config:
-            return max(cls._scheduled_reset_date(today, 'auto_yearly', 8), default_floor)
+            return max(cls._scheduled_reset_date(today, 'auto_yearly', 9), default_floor)
 
         floor = config.wallet_start_date or default_floor
         mode = config.wallet_reset_mode
@@ -1265,7 +1279,7 @@ class LeaderboardConfig(models.Model):
         scheduled = cls._scheduled_reset_date(
             today,
             mode,
-            config.wallet_yearly_reset_month or 8,
+            config.wallet_yearly_reset_month or 9,
             config.semester_1_month,
             config.semester_2_month,
         )
